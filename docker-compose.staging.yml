@@ -1,20 +1,45 @@
-# Staging deploy compose -- distinct from docker-compose.yml, which is local
-# dev tooling only (a throwaway local Postgres). This one runs the real
-# backend + frontend images against a staging Postgres (external, not a
-# container here).
+# Staging/production deploy compose -- runs the real backend + frontend
+# images plus Postgres, all as containers on the one instance (no RDS, no
+# ALB/EIP -- the instance stays private, no public IP at all). db data
+# persists on the instance's own disk via the pgdata volume, same pattern as
+# the local-dev docker-compose.yml.
 #
-# Frontend and backend each publish their own port directly, reached via
-# separate ALB host-header rules (chromefi-manager.chromedia.net /
-# chromefi-manager-api.chromedia.net) -- not an in-container reverse proxy.
+# Public traffic reaches this instance only via the cloudflared service
+# below: an outbound-only Cloudflare Tunnel connection, routed in the
+# Cloudflare dashboard to chromefi.chrome-technology.com (DNS record type
+# "Tunnel", proxied) -> https://frontend:443 inside this compose network.
+# No inbound security group rule, EIP, or ALB is needed for this to work.
+# Frontend/backend also still publish 8010/3100 on the host directly, for
+# the local health check in remote-deploy.sh and SSH-tunnel debugging.
 #
-# .env.staging is generated at deploy time from CI/CD variables -- it is NOT
-# committed, same as every other .env* file in this repo.
+# .env.staging is assembled entirely in GitHub Actions (deploy-production.yml)
+# from repo secrets and handed to this instance as a ready-made file over a
+# short-lived presigned URL -- nothing on the server ever constructs or
+# stores secret values itself. It is NOT committed, same as every other
+# .env* file in this repo.
 services:
+  db:
+    image: postgres:18
+    env_file: .env.staging
+    volumes:
+      # postgres:18 keeps PGDATA in a versioned subdirectory and refuses a mount at
+      # /var/lib/postgresql/data, so the volume goes on the parent directory.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     image: ${ECR_BACKEND_REPO}:${IMAGE_TAG:-latest}
     env_file: .env.staging
     ports:
       - "8010:8000"
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -22,3 +47,20 @@ services:
     ports:
       - "3100:80"
     restart: unless-stopped
+
+  # Outbound-only connection to Cloudflare's edge -- no inbound port, no
+  # public IP, no security group change needed. The public hostname ->
+  # service route (chromefi.chrome-technology.com -> https://frontend:443)
+  # is configured in the Cloudflare Zero Trust dashboard against this
+  # tunnel, not here; this just authenticates and keeps the tunnel open.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - frontend
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,235 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ap-southeast-1
+  AWS_CI_ROLE_ARN: arn:aws:iam::857876980039:role/chromefi-manager-github-actions-ci
+  ECR_REGISTRY: 857876980039.dkr.ecr.ap-southeast-1.amazonaws.com
+  BACKEND_ECR_REPOSITORY: chromefi-manager-backend
+  FRONTEND_ECR_REPOSITORY: chromefi-manager-frontend
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Django system check
+        working-directory: backend
+        env:
+          DJANGO_SECRET_KEY: ci-secret-key
+          DJANGO_DEBUG: "0"
+          DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+          DATABASE_HOST: localhost
+          DATABASE_PORT: "5432"
+          DATABASE_NAME: chromefi_manager_ci
+          DATABASE_USER: chromefi_manager
+          DATABASE_PASSWORD: ci-password
+          CORS_ALLOWED_ORIGINS: http://localhost:3100
+          CSRF_TRUSTED_ORIGINS: http://localhost:3100
+          CHROMEFI_MANAGER_FRONTEND_URL: http://localhost:3100
+        run: python manage.py check
+
+      - name: Backend tests
+        working-directory: backend
+        env:
+          DJANGO_SECRET_KEY: ci-secret-key
+          DJANGO_DEBUG: "0"
+          DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+          DATABASE_HOST: localhost
+          DATABASE_PORT: "5432"
+          DATABASE_NAME: chromefi_manager_ci
+          DATABASE_USER: chromefi_manager
+          DATABASE_PASSWORD: ci-password
+          CORS_ALLOWED_ORIGINS: http://localhost:3100
+          CSRF_TRUSTED_ORIGINS: http://localhost:3100
+          CHROMEFI_MANAGER_FRONTEND_URL: http://localhost:3100
+        # No test suite exists yet -- this runs (and passes trivially,
+        # "Ran 0 tests") so the moment one is added it's already wired in,
+        # instead of CI needing a separate change to start enforcing it.
+        run: python manage.py test
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Frontend production build
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: http://localhost:8010/api
+        # tsc -b runs as part of this (see package.json's build script) --
+        # a type error fails the build here too, not just lint.
+        run: npm run build
+
+      - name: Staging compose config sanity check
+        run: |
+          cp .env.staging.example .env.staging
+          ECR_BACKEND_REPO=${{ env.ECR_REGISTRY }}/${{ env.BACKEND_ECR_REPOSITORY }} \
+          ECR_FRONTEND_REPO=${{ env.ECR_REGISTRY }}/${{ env.FRONTEND_ECR_REPOSITORY }} \
+          IMAGE_TAG=ci \
+          docker compose -f docker-compose.staging.yml config
+          rm -f .env.staging
+
+      - name: Build backend image
+        run: docker build -t chromefi-manager-backend-ci ./backend
+
+      - name: Build frontend image
+        run: docker build -t chromefi-manager-frontend-ci ./frontend
+
+  security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Dependency-level audits -- these two are blocking: both are direct
+      # app dependencies the team controls (pin/bump a version), unlike
+      # base-image CVEs below which often can't be fixed same-day.
+      - name: Python dependency audit (pip-audit)
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
+      - name: Frontend dependency audit (npm audit)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --audit-level=high
+
+      - name: Build backend image for scanning
+        run: docker build -t chromefi-manager-backend-ci ./backend
+
+      - name: Build frontend image for scanning
+        run: docker build -t chromefi-manager-frontend-ci ./frontend
+
+      # Image-level scan (OS packages + anything baked into the final
+      # image, not just declared app deps). Non-blocking for now
+      # (exit-code '0') -- base-image CVEs (python:3.12-slim, nginx:1.27-
+      # alpine, node:22-slim) show up here often and aren't something a
+      # single PR can fix; flip to '1' once the team's reviewed the
+      # baseline noise level and is ready to gate on it.
+      - name: Scan backend image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: chromefi-manager-backend-ci
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+
+      - name: Scan frontend image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: chromefi-manager-frontend-ci
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+
+  publish-images:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validate, security-audit]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check backend image tag existence
+        id: backend-tag
+        run: |
+          if aws ecr describe-images \
+            --region "${AWS_REGION}" \
+            --repository-name "${BACKEND_ECR_REPOSITORY}" \
+            --image-ids imageTag="${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Build and push backend image
+        if: steps.backend-tag.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.ECR_REGISTRY }}/${{ env.BACKEND_ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha,scope=manager-backend
+          cache-to: type=gha,mode=max,scope=manager-backend
+
+      - name: Check frontend image tag existence
+        id: frontend-tag
+        run: |
+          if aws ecr describe-images \
+            --region "${AWS_REGION}" \
+            --repository-name "${FRONTEND_ECR_REPOSITORY}" \
+            --image-ids imageTag="${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Build and push frontend image
+        if: steps.frontend-tag.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          build-args: |
+            VITE_API_BASE_URL=/api
+          tags: |
+            ${{ env.ECR_REGISTRY }}/${{ env.FRONTEND_ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha,scope=manager-frontend
+          cache-to: type=gha,mode=max,scope=manager-frontend
