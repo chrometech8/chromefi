@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -11,6 +11,7 @@ from downloads.permissions import HasFirmwareIngestToken
 from downloads.serializers import (
     FirmwareImagePatchSerializer,
     FirmwareImageUploadSerializer,
+    build_file_url,
     serialize_firmware_image,
 )
 from downloads.services import delete_firmware_image, set_firmware_image_fields, upload_firmware_image
@@ -95,6 +96,36 @@ class FirmwareIngestView(APIView):
         except ValidationError as exc:
             return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(serialize_firmware_image(image, request), status=status.HTTP_201_CREATED)
+
+
+class LatestFirmwareImageView(APIView):
+    """Public, unauthenticated -- called by the router itself (OpenWrt
+    cgi-bin, see rootfs/www/cgi-bin/check-firmware-update and
+    apply-firmware-update), which has no ChromeFi Manager login/session of
+    its own. Deliberately minimal: just enough for an OTA check (version +
+    a direct download URL), not the full admin-oriented metadata. The
+    firmware binary itself isn't sensitive -- it's the same file any
+    signed-in member can already download -- so AllowAny here doesn't
+    expose anything a login would otherwise protect."""
+
+    permission_classes = (AllowAny,)
+
+    def get(self, request):
+        device_model = request.query_params.get("device_model")
+        if not device_model:
+            return Response({"detail": "device_model is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        image = (
+            FirmwareImage.objects.filter(device_model=device_model, is_active=True)
+            .order_by("-uploaded_at")
+            .first()
+        )
+        if image is None:
+            return Response(
+                {"detail": "No published firmware for this device model."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        return Response({"version": image.version, "url": build_file_url(request, image.file)})
 
 
 class AvailableFirmwareImagesView(APIView):
