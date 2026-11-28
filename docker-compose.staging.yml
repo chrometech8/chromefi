@@ -58,6 +58,12 @@ services:
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+      # Outbound QUIC (UDP 7844) is blocked on this network (confirmed via
+      # cloudflared's own connectivity precheck -- TCP/HTTP2 to Cloudflare's
+      # edge passes fine, UDP/QUIC times out). Without this, cloudflared
+      # still tries QUIC first on every connection attempt and never
+      # actually falls back, despite its own precheck suggesting http2.
+      TUNNEL_TRANSPORT_PROTOCOL: http2
     depends_on:
       - frontend
     restart: unless-stopped
