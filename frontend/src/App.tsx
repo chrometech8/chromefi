@@ -23,8 +23,8 @@ import { useAuthRoute } from './useAuthRoute.ts'
 import { useAuthSession } from './useAuthSession.ts'
 import { useViewRoute } from './useViewRoute.ts'
 
-const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['members', 'images-comfast-ew71'])
-const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71'])
+const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['members', 'images-comfast-ew71', 'images-esp32'])
+const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71', 'downloads-esp32'])
 
 function App() {
   const { session, refetch } = useAuthSession()
@@ -103,6 +103,8 @@ function App() {
         'settings',
         'images-comfast-ew71',
         'downloads-comfast-ew71',
+        'images-esp32',
+        'downloads-esp32',
       ]
       // A member account can't navigate to an admin-only view through the
       // sidebar (it's hidden there too), but nothing stops them from typing
@@ -130,6 +132,8 @@ function App() {
         settings: <SettingsPage user={session.user} />,
         'images-comfast-ew71': <ImagesPage deviceModel="comfast_ew71" />,
         'downloads-comfast-ew71': <DownloadsPage deviceModel="comfast_ew71" />,
+        'images-esp32': <ImagesPage deviceModel="esp32" />,
+        'downloads-esp32': <DownloadsPage deviceModel="esp32" />,
       }
 
       return (

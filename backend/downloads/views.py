@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsAdmin
 from downloads.models import FirmwareImage
+from downloads.permissions import HasFirmwareIngestToken
 from downloads.serializers import (
     FirmwareImagePatchSerializer,
     FirmwareImageUploadSerializer,
@@ -66,6 +67,34 @@ class FirmwareImageDetailView(APIView):
             return Response(status=status.HTTP_404_NOT_FOUND)
         delete_firmware_image(image=image)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class FirmwareIngestView(APIView):
+    """Used only by the firmware-build CI pipeline (a separate repo), never
+    by the frontend -- see downloads.permissions.HasFirmwareIngestToken.
+    No session/cookie involved at all, so authentication is disabled
+    outright rather than left to fall through SessionAuthentication's CSRF
+    check (which only applies when a session is actually present, but
+    there's nothing for it to check here regardless)."""
+
+    authentication_classes = ()
+    permission_classes = (HasFirmwareIngestToken,)
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request):
+        body = FirmwareImageUploadSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            image = upload_firmware_image(
+                device_model=body.validated_data["device_model"],
+                file=body.validated_data["file"],
+                version=body.validated_data.get("version", ""),
+                notes=body.validated_data.get("notes", ""),
+                uploaded_by=None,
+            )
+        except ValidationError as exc:
+            return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serialize_firmware_image(image, request), status=status.HTTP_201_CREATED)
 
 
 class AvailableFirmwareImagesView(APIView):

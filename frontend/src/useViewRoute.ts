@@ -10,6 +10,8 @@ function viewFromPath(pathname: string): ViewKey {
   if (pathname === '/machines') return 'machines'
   if (pathname === '/images-comfast-ew71') return 'images-comfast-ew71'
   if (pathname === '/downloads-comfast-ew71') return 'downloads-comfast-ew71'
+  if (pathname === '/images-esp32') return 'images-esp32'
+  if (pathname === '/downloads-esp32') return 'downloads-esp32'
   return 'dashboard'
 }
 

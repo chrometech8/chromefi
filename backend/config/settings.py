@@ -181,6 +181,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # active.
 STORAGE_BACKEND = env.str("STORAGE_BACKEND", default="local")
 
+# Shared secret the firmware-build CI pipeline (chrometech8/chromefi-firmware,
+# a separate repo) sends to upload a newly built router/ESP32 firmware image
+# without a human re-uploading it by hand -- see downloads.permissions.
+# Blank by default (not required for local dev); production sets a real
+# value via GitHub secrets on BOTH repos (see deploy-production's workflow).
+FIRMWARE_CI_INGEST_TOKEN = env.str("FIRMWARE_CI_INGEST_TOKEN", default="")
+
 if STORAGE_BACKEND == "s3":
     STORAGES = {
         "default": {

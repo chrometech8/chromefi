@@ -1,9 +1,10 @@
-export const DEVICE_MODELS = ['comfast_ew71'] as const
+export const DEVICE_MODELS = ['comfast_ew71', 'esp32'] as const
 
 export type DeviceModel = (typeof DEVICE_MODELS)[number]
 
 export const DEVICE_MODEL_LABELS: Record<DeviceModel, string> = {
   comfast_ew71: 'Comfast EW-71',
+  esp32: 'ESP32 Coinslot',
 }
 
 export type FirmwareImage = {

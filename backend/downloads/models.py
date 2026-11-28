@@ -13,6 +13,11 @@ MAX_FIRMWARE_SIZE_BYTES = 64 * 1024 * 1024
 
 class DeviceModel(models.TextChoices):
     COMFAST_EW71 = "comfast_ew71", "Comfast EW-71"
+    # A single sysupgrade .bin for comfast_ew71 vs. 4 flash-part .bin files
+    # for esp32 (bootloader/partitions/boot_app0/firmware, see the Flasher
+    # app's manifest.json) -- bundled into one .zip so both fit the same
+    # single-FileField model instead of needing a separate data shape.
+    ESP32 = "esp32", "ESP32 Coinslot"
 
 
 def validate_firmware_size(file) -> None:
@@ -46,7 +51,7 @@ class FirmwareImage(models.Model):
         upload_to=firmware_upload_path,
         max_length=500,
         validators=[
-            FileExtensionValidator(allowed_extensions=["bin"]),
+            FileExtensionValidator(allowed_extensions=["bin", "zip"]),
             validate_firmware_size,
         ],
     )
