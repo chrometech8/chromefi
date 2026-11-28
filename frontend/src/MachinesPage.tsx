@@ -1,0 +1,61 @@
+import { useEffect, useState } from 'react'
+import { Alert, Badge, Card, Spinner, Table, Text, type TableColumn } from '@ds'
+import { apiGet } from './api.ts'
+import { memberLicenseStatus, type License } from './licenses/types.ts'
+
+const columns: TableColumn<License>[] = [
+  { key: 'deviceId', header: 'Device MAC', render: (l) => <span className="font-mono">{l.deviceId}</span> },
+  { key: 'licenseKey', header: 'License Key', render: (l) => <span className="font-mono">{l.licenseKey}</span> },
+  {
+    key: 'status',
+    header: 'Status',
+    render: (l) => {
+      const { label, tone } = memberLicenseStatus(l)
+      return <Badge tone={tone}>{label}</Badge>
+    },
+  },
+  {
+    key: 'lastValidatedAt',
+    header: 'Last Seen',
+    render: (l) => (l.lastValidatedAt ? new Date(l.lastValidatedAt).toLocaleString() : 'Never'),
+  },
+]
+
+export function MachinesPage() {
+  const [licenses, setLicenses] = useState<License[] | undefined>()
+  const [error, setError] = useState<string>()
+
+  useEffect(() => {
+    apiGet('/licenses/mine/')
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        setLicenses((await response.json()) as License[])
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+  }, [])
+
+  const machines = licenses?.filter((l) => l.deviceId !== '')
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Text variant="display">Machines</Text>
+      <Text variant="caption" muted>
+        PisoWifi routers that have activated one of your licenses. To revoke or transfer one, use the Licensing page.
+      </Text>
+
+      {error && <Alert tone="danger">Could not load your machines ({error}).</Alert>}
+      {!licenses && !error && <Spinner fullPage />}
+
+      {machines && (
+        <Card>
+          <Table
+            columns={columns}
+            rows={machines}
+            getRowKey={(l) => String(l.id)}
+            emptyMessage="No machines have activated a license yet."
+          />
+        </Card>
+      )}
+    </div>
+  )
+}

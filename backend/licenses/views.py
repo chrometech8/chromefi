@@ -1,0 +1,369 @@
+from django.db.models import Q
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
+
+from accounts.models import Role, User
+from accounts.permissions import IsAdmin
+from licenses.models import License, LicenseOffer, LicenseTransferLog, LicenseTransferOffer, TransferOfferStatus
+from licenses.serializers import (
+    LicenseActivateSerializer,
+    LicenseGenerateSerializer,
+    LicenseOfferWriteSerializer,
+    LicenseStatusUpdateSerializer,
+    LicenseTransferSerializer,
+    LicenseValidateSerializer,
+    serialize_license,
+    serialize_offer,
+    serialize_transfer_log,
+    serialize_transfer_offer,
+)
+from licenses.services import (
+    DeviceAlreadyLicensed,
+    InvalidCredentials,
+    LicenseNotActivatable,
+    LicenseNotFound,
+    LicenseNotTransferable,
+    NotYourOffer,
+    OfferNotPending,
+    SameOwnerTransfer,
+    TransferAlreadyPending,
+    accept_transfer_offer,
+    activate_license,
+    create_transfer_offer,
+    decline_transfer_offer,
+    generate_licenses,
+    is_license_usable,
+    release_license_device,
+    set_license_status,
+    validate_license,
+)
+
+
+def _not_transferable_response(exc: LicenseNotTransferable) -> Response:
+    return Response(
+        {
+            "detail": f"This license is {exc.status} and can't be transferred. "
+            "Set it back to active first."
+        },
+        status=status.HTTP_409_CONFLICT,
+    )
+
+
+def _owns_or_admin(request, license_obj: License) -> bool:
+    return request.user.role == Role.ADMIN or license_obj.owner_id == request.user.id
+
+
+class LicenseActivateThrottle(AnonRateThrottle):
+    # Keyed by source IP like every AnonRateThrottle -- this endpoint takes a
+    # password, so it needs its own (tighter) scope rather than sharing
+    # whatever default anon rate the rest of the API might one day set.
+    scope = "license-activate"
+
+
+class LicenseListCreateView(APIView):
+    permission_classes = (IsAdmin,)
+
+    def get(self, request):
+        return Response([serialize_license(lic) for lic in License.objects.select_related("owner").all()])
+
+    def post(self, request):
+        body = LicenseGenerateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        created = generate_licenses(count=body.validated_data["count"])
+        return Response(
+            [serialize_license(lic) for lic in created], status=status.HTTP_201_CREATED
+        )
+
+
+class MyLicensesView(APIView):
+    """Backs the member-facing Licensing/Machines pages -- any signed-in
+    account (not just admins) can see the licenses actually assigned to
+    them, read-only. No generate/transfer/delete here; those stay
+    admin-only on LicenseListCreateView/LicenseTransferView/LicenseDetailView."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        return Response(
+            [serialize_license(lic) for lic in License.objects.filter(owner=request.user)]
+        )
+
+
+class LicenseDetailView(APIView):
+    permission_classes = (IsAdmin,)
+
+    def patch(self, request, pk):
+        try:
+            license_obj = License.objects.get(pk=pk)
+        except License.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        body = LicenseStatusUpdateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        set_license_status(license_obj=license_obj, status=body.validated_data["status"])
+        return Response(serialize_license(license_obj))
+
+    def delete(self, request, pk):
+        # A real SQL DELETE (not a status flag) -- the row and its
+        # transfer_logs (CASCADE) are gone for good, so a device still
+        # holding this key will 404 ("not_found") on its next validate/
+        # activate call, same as any other key that never existed.
+        deleted_count, _ = License.objects.filter(pk=pk).delete()
+        if not deleted_count:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class LicenseTransferView(APIView):
+    """Admins can transfer any license. An owner can also transfer their
+    own (self-service, from the Machines/Licensing page) -- same endpoint,
+    same UserSearchView-backed email picker, just gated to "yours or
+    you're an admin" instead of admin-only. Doesn't move ownership on the
+    spot -- creates a pending LicenseTransferOffer the recipient has to
+    accept (see MyTransferOffersView / AcceptTransferOfferView) before
+    anything actually changes."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        try:
+            license_obj = License.objects.get(pk=pk)
+        except License.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if not _owns_or_admin(request, license_obj):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        body = LicenseTransferSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            to_user = User.objects.get(pk=body.validated_data["owner_id"])
+        except User.DoesNotExist:
+            return Response({"detail": "No such user."}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            offer = create_transfer_offer(
+                license_obj=license_obj,
+                to_user=to_user,
+                created_by=request.user,
+                note=body.validated_data.get("note", ""),
+            )
+        except LicenseNotTransferable as exc:
+            return _not_transferable_response(exc)
+        except SameOwnerTransfer:
+            return Response(
+                {"detail": "That account already owns this license."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except TransferAlreadyPending:
+            return Response(
+                {"detail": "A transfer is already pending for this license."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(serialize_transfer_offer(offer), status=status.HTTP_201_CREATED)
+
+
+class MyTransferOffersView(APIView):
+    """Backs the member-facing "License Offers" page: every transfer offer
+    ever sent to this account, newest first, so Accept/Decline has
+    something to act on and past decisions stay visible."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        offers = LicenseTransferOffer.objects.select_related("license", "from_owner").filter(
+            to_user=request.user
+        )
+        return Response([serialize_transfer_offer(o) for o in offers])
+
+
+class AcceptTransferOfferView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        try:
+            offer = LicenseTransferOffer.objects.get(pk=pk)
+        except LicenseTransferOffer.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        try:
+            accept_transfer_offer(offer=offer, accepting_user=request.user)
+        except NotYourOffer:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        except OfferNotPending:
+            return Response(
+                {"detail": "This offer has already been responded to."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        except LicenseNotTransferable as exc:
+            return _not_transferable_response(exc)
+        return Response(serialize_transfer_offer(offer))
+
+
+class DeclineTransferOfferView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        try:
+            offer = LicenseTransferOffer.objects.get(pk=pk)
+        except LicenseTransferOffer.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        try:
+            decline_transfer_offer(offer=offer, declining_user=request.user)
+        except NotYourOffer:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        except OfferNotPending:
+            return Response(
+                {"detail": "This offer has already been responded to."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(serialize_transfer_offer(offer))
+
+
+class LicenseRevokeDeviceView(APIView):
+    """Self-service "Revoke" on the owner's own Machines page (admins can
+    also call it): unbinds the device currently holding this license,
+    without touching owner or status -- see
+    licenses.services.release_license_device for what that means for the
+    machine that loses it."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        try:
+            license_obj = License.objects.get(pk=pk)
+        except License.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if not _owns_or_admin(request, license_obj):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        release_license_device(license_obj=license_obj)
+        return Response(serialize_license(license_obj))
+
+
+class LicenseTransferLogListView(APIView):
+    """Admins see every completed transfer (fleet-wide audit trail). A
+    member sees only the ones involving their own account, either side --
+    and only the ones another member actually initiated (self-service,
+    member-to-member). Admin-initiated transfers (e.g. ChromeFi Manager
+    staff handing a freshly-generated key to a customer for the first
+    time) are excluded from a member's own view -- that's routine
+    provisioning, not something between members."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        logs = LicenseTransferLog.objects.select_related(
+            "license", "from_owner", "to_owner", "initiated_by"
+        ).all()
+        if request.user.role != Role.ADMIN:
+            logs = logs.filter(Q(from_owner=request.user) | Q(to_owner=request.user))
+            logs = logs.exclude(initiated_by__role=Role.ADMIN)
+        license_id = request.query_params.get("license_id")
+        if license_id:
+            logs = logs.filter(license_id=license_id)
+        return Response([serialize_transfer_log(log) for log in logs])
+
+
+class LicenseOfferListCreateView(APIView):
+    permission_classes = (IsAdmin,)
+
+    def get(self, request):
+        return Response([serialize_offer(o) for o in LicenseOffer.objects.all()])
+
+    def post(self, request):
+        body = LicenseOfferWriteSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        offer = LicenseOffer.objects.create(**body.validated_data)
+        return Response(serialize_offer(offer), status=status.HTTP_201_CREATED)
+
+
+class LicenseOfferDetailView(APIView):
+    permission_classes = (IsAdmin,)
+
+    def patch(self, request, pk):
+        try:
+            offer = LicenseOffer.objects.get(pk=pk)
+        except LicenseOffer.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        body = LicenseOfferWriteSerializer(data=request.data, partial=True)
+        body.is_valid(raise_exception=True)
+        for field, value in body.validated_data.items():
+            setattr(offer, field, value)
+        offer.save()
+        return Response(serialize_offer(offer))
+
+    def delete(self, request, pk):
+        LicenseOffer.objects.filter(pk=pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class LicenseValidateView(APIView):
+    """Called by the router itself (not a signed-in admin) on boot and
+    periodically after, to confirm its license is still good. Authenticated
+    by the license_key + device_id pair it was issued, not a session --
+    there is no browser and no cookie jar on an OpenWrt box."""
+
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        body = LicenseValidateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            license_obj = validate_license(**body.validated_data)
+        except LicenseNotFound:
+            return Response(
+                {"valid": False, "reason": "not_found"}, status=status.HTTP_404_NOT_FOUND
+            )
+        return Response(
+            {
+                "valid": is_license_usable(license_obj),
+                "status": license_obj.status,
+                "expiresAt": license_obj.expires_at.isoformat() if license_obj.expires_at else None,
+            }
+        )
+
+
+class LicenseActivateView(APIView):
+    """Called from the PisoWifi device's own System > License Activation
+    form once its local trial has ended -- the one request that turns a
+    trial/expired License into ACTIVE. Requires the operator's own ChromeFi
+    Manager account credentials in the body (there's no session/cookie on
+    an OpenWrt box), on top of the license_key + device_id pair validate/
+    already checks."""
+
+    permission_classes = (AllowAny,)
+    throttle_classes = (LicenseActivateThrottle,)
+
+    def post(self, request):
+        body = LicenseActivateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            license_obj = activate_license(**body.validated_data)
+        except InvalidCredentials:
+            return Response(
+                {"valid": False, "reason": "invalid_credentials"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except LicenseNotFound:
+            return Response(
+                {"valid": False, "reason": "not_found"}, status=status.HTTP_404_NOT_FOUND
+            )
+        except LicenseNotActivatable as exc:
+            return Response(
+                {"valid": False, "reason": exc.status}, status=status.HTTP_403_FORBIDDEN
+            )
+        except DeviceAlreadyLicensed:
+            return Response(
+                {"valid": False, "reason": "device_already_licensed"},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(
+            {
+                "valid": True,
+                "status": license_obj.status,
+                "expiresAt": license_obj.expires_at.isoformat() if license_obj.expires_at else None,
+            }
+        )

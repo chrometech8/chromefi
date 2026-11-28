@@ -1,0 +1,32 @@
+[{{ event_label }}]
+{{ title }}
+
+{{ subtitle }}
+
+Hello {{ greeting_name }},
+
+{% for line in summary_lines %}
+- {{ line }}
+{% endfor %}
+
+{% if detail_rows %}
+Details:
+{% for row in detail_rows %}
+- {{ row.label }}: {{ row.value }}
+{% endfor %}
+{% endif %}
+
+{% if notice_label or notice_text %}
+{{ notice_label }}{% if notice_label and notice_text %}: {% endif %}{{ notice_text }}
+{% endif %}
+
+{% if action_label and action_url %}
+{{ action_label }}: {{ action_url }}
+{% endif %}
+
+Support: {{ support_email }}
+{% if footer_text %}
+{{ footer_text }}
+{% else %}
+This is an automated email from {{ brand_name }}.
+{% endif %}

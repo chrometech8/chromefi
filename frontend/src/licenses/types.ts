@@ -1,0 +1,80 @@
+export const LICENSE_STATUSES = ['active', 'suspended', 'expired', 'revoked'] as const
+
+export type LicenseStatus = (typeof LICENSE_STATUSES)[number]
+
+export type License = {
+  id: number
+  licenseKey: string
+  ownerEmail: string | null
+  ownerName: string | null
+  deviceId: string
+  plan: string
+  status: LicenseStatus
+  hasPendingTransfer: boolean
+  issuedAt: string
+  expiresAt: string | null
+  lastValidatedAt: string | null
+  notes: string
+}
+
+export type LicenseOffer = {
+  id: number
+  name: string
+  description: string
+  pricePhp: string
+  durationDays: number | null
+  isActive: boolean
+}
+
+export type LicenseTransferLog = {
+  id: number
+  licenseId: number
+  licenseKey: string
+  fromOwnerEmail: string | null
+  toOwnerEmail: string | null
+  performedByEmail: string
+  note: string
+  createdAt: string
+}
+
+export type UserSearchResult = { id: number; email: string; name: string }
+
+export type BadgeTone = 'neutral' | 'accent' | 'success' | 'danger' | 'warning'
+
+const RAW_STATUS_TONE: Record<LicenseStatus, BadgeTone> = {
+  active: 'success',
+  suspended: 'warning',
+  expired: 'neutral',
+  revoked: 'danger',
+}
+
+/** The member-facing reading of a license's status: "has anyone actually
+ * activated this on a machine yet", not the raw admin-managed lifecycle
+ * status. A non-"active" status (suspended/expired/revoked) is still shown
+ * as-is -- that's a real problem the member needs to see, not a simple
+ * available/used state. Used everywhere a member sees a license's status
+ * (License Keys, Machines, the Dashboard's stat counts) so the same
+ * license never reads differently in two different places. */
+export function memberLicenseStatus(license: Pick<License, 'status' | 'deviceId' | 'hasPendingTransfer'>): {
+  label: string
+  tone: BadgeTone
+} {
+  if (license.hasPendingTransfer) return { label: 'pending transfer', tone: 'accent' }
+  if (license.status !== 'active') return { label: license.status, tone: RAW_STATUS_TONE[license.status] }
+  return license.deviceId === '' ? { label: 'Available', tone: 'accent' } : { label: 'Used', tone: 'success' }
+}
+
+export const TRANSFER_OFFER_STATUSES = ['pending', 'accepted', 'declined'] as const
+
+export type TransferOfferStatus = (typeof TRANSFER_OFFER_STATUSES)[number]
+
+export type TransferOffer = {
+  id: number
+  licenseId: number
+  licenseKey: string
+  fromOwnerEmail: string | null
+  note: string
+  status: TransferOfferStatus
+  createdAt: string
+  respondedAt: string | null
+}

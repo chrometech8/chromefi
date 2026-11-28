@@ -1,0 +1,105 @@
+from rest_framework import serializers
+
+from licenses.models import (
+    License,
+    LicenseOffer,
+    LicenseStatus,
+    LicenseTransferLog,
+    LicenseTransferOffer,
+    TransferOfferStatus,
+)
+
+
+def serialize_license(license_obj: License) -> dict:
+    return {
+        "id": license_obj.id,
+        "licenseKey": license_obj.license_key,
+        "ownerEmail": license_obj.owner.email if license_obj.owner_id else None,
+        "ownerName": license_obj.owner.name if license_obj.owner_id else None,
+        "deviceId": license_obj.device_id,
+        "plan": license_obj.plan,
+        "status": license_obj.status,
+        # True while a transfer offer is awaiting the recipient's
+        # Accept/Decline -- the sender's own list surfaces this as a
+        # "pending" indicator even though License.status/owner haven't
+        # actually changed yet (see licenses.services.create_transfer_offer).
+        "hasPendingTransfer": license_obj.transfer_offers.filter(
+            status=TransferOfferStatus.PENDING
+        ).exists(),
+        "issuedAt": license_obj.issued_at.isoformat(),
+        "expiresAt": license_obj.expires_at.isoformat() if license_obj.expires_at else None,
+        "lastValidatedAt": (
+            license_obj.last_validated_at.isoformat() if license_obj.last_validated_at else None
+        ),
+        "notes": license_obj.notes,
+    }
+
+
+class LicenseGenerateSerializer(serializers.Serializer):
+    count = serializers.IntegerField(min_value=1, max_value=100)
+
+
+class LicenseStatusUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=LicenseStatus.choices)
+
+
+class LicenseValidateSerializer(serializers.Serializer):
+    license_key = serializers.CharField()
+    device_id = serializers.CharField()
+
+
+class LicenseActivateSerializer(serializers.Serializer):
+    license_key = serializers.CharField()
+    device_id = serializers.CharField()
+    email = serializers.EmailField()
+    password = serializers.CharField(trim_whitespace=False)
+
+
+class LicenseTransferSerializer(serializers.Serializer):
+    owner_id = serializers.IntegerField()
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True)
+
+
+def serialize_transfer_log(log: LicenseTransferLog) -> dict:
+    return {
+        "id": log.id,
+        "licenseId": log.license_id,
+        "licenseKey": log.license.license_key,
+        "fromOwnerEmail": log.from_owner.email if log.from_owner_id else None,
+        "toOwnerEmail": log.to_owner.email if log.to_owner_id else None,
+        "performedByEmail": log.performed_by_email,
+        "note": log.note,
+        "createdAt": log.created_at.isoformat(),
+    }
+
+
+def serialize_transfer_offer(offer: LicenseTransferOffer) -> dict:
+    return {
+        "id": offer.id,
+        "licenseId": offer.license_id,
+        "licenseKey": offer.license.license_key,
+        "fromOwnerEmail": offer.from_owner.email if offer.from_owner_id else None,
+        "note": offer.note,
+        "status": offer.status,
+        "createdAt": offer.created_at.isoformat(),
+        "respondedAt": offer.responded_at.isoformat() if offer.responded_at else None,
+    }
+
+
+def serialize_offer(offer: LicenseOffer) -> dict:
+    return {
+        "id": offer.id,
+        "name": offer.name,
+        "description": offer.description,
+        "pricePhp": str(offer.price_php),
+        "durationDays": offer.duration_days,
+        "isActive": offer.is_active,
+    }
+
+
+class LicenseOfferWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    description = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    price_php = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    duration_days = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    is_active = serializers.BooleanField(required=False, default=True)

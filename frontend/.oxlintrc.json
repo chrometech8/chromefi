@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "ignorePatterns": ["dist", "node_modules"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["**/design-system", "**/design-system/**", "**/components", "**/components/**"],
+            "message": "Import the design system only through '@ds'. Its internals are private."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/design-system/**", "src/components/**", "scripts/**"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["src/main.tsx", "src/design-system/**", "src/components/**"],
+      "rules": { "react/only-export-components": "off" }
+    }
+  ]
+}

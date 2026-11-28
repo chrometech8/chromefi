@@ -1,0 +1,68 @@
+services:
+  db:
+    image: postgres:18
+    env_file: .env.docker-compose
+    ports:
+      - "5434:5432"
+    volumes:
+      # postgres:18 keeps PGDATA in a versioned subdirectory and refuses a mount at
+      # /var/lib/postgresql/data, so the volume goes on the parent directory.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Runs the real backend/frontend code as containers for local dev too --
+  # an alternative to the native venv/npm workflow in README.md, for anyone
+  # who'd rather not install Python/Node locally or wants parity with how
+  # staging/production actually run. Both paths work; don't run the native
+  # `manage.py runserver`/`npm run dev` at the same time as these (they'd
+  # fight over ports 8010/3100).
+  backend:
+    build:
+      context: ./backend
+    env_file: backend/.env.development
+    environment:
+      # Overrides .env.development's localhost:5434 (meant for a backend
+      # running natively on the host) -- inside the compose network the
+      # db is reached by service name, on its own internal port.
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8010:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Overrides the image's ENTRYPOINT args (docker-entrypoint.sh execs
+    # straight through to this instead of its own migrate+collectstatic+
+    # gunicorn chain -- see that script's own comment). runserver, not
+    # gunicorn, for live reload on every file change from the bind mount.
+    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    env_file: frontend/.env.development
+    volumes:
+      - ./frontend:/app
+      # Anonymous volume so the bind mount above doesn't shadow the
+      # container's own Linux-native node_modules (esbuild/vite ship
+      # platform-specific binaries) with whatever -- or nothing -- is
+      # installed in the host's own ./frontend/node_modules.
+      - /app/node_modules
+    ports:
+      - "3100:3100"
+    # --host so Vite binds 0.0.0.0 inside the container; it defaults to
+    # localhost-only, which the host-side port mapping can't reach.
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:

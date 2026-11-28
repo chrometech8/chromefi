@@ -1,0 +1,82 @@
+from django.core.exceptions import ValidationError
+from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.permissions import IsAdmin
+from downloads.models import FirmwareImage
+from downloads.serializers import (
+    FirmwareImagePatchSerializer,
+    FirmwareImageUploadSerializer,
+    serialize_firmware_image,
+)
+from downloads.services import delete_firmware_image, set_firmware_image_fields, upload_firmware_image
+
+
+class FirmwareImageListCreateView(APIView):
+    """Admin: the "Images" page for one device model -- every uploaded
+    build (active or retired), and the upload form itself."""
+
+    permission_classes = (IsAdmin,)
+    parser_classes = (MultiPartParser, FormParser)
+
+    def get(self, request):
+        images = FirmwareImage.objects.select_related("uploaded_by").all()
+        device_model = request.query_params.get("device_model")
+        if device_model:
+            images = images.filter(device_model=device_model)
+        return Response([serialize_firmware_image(img, request) for img in images])
+
+    def post(self, request):
+        body = FirmwareImageUploadSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            image = upload_firmware_image(
+                device_model=body.validated_data["device_model"],
+                file=body.validated_data["file"],
+                version=body.validated_data.get("version", ""),
+                notes=body.validated_data.get("notes", ""),
+                uploaded_by=request.user,
+            )
+        except ValidationError as exc:
+            return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serialize_firmware_image(image, request), status=status.HTTP_201_CREATED)
+
+
+class FirmwareImageDetailView(APIView):
+    permission_classes = (IsAdmin,)
+
+    def patch(self, request, pk):
+        try:
+            image = FirmwareImage.objects.get(pk=pk)
+        except FirmwareImage.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        body = FirmwareImagePatchSerializer(data=request.data, partial=True)
+        body.is_valid(raise_exception=True)
+        set_firmware_image_fields(image=image, **body.validated_data)
+        return Response(serialize_firmware_image(image, request))
+
+    def delete(self, request, pk):
+        try:
+            image = FirmwareImage.objects.get(pk=pk)
+        except FirmwareImage.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        delete_firmware_image(image=image)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AvailableFirmwareImagesView(APIView):
+    """The member-facing "Downloads" page for one device model -- only
+    builds an admin has left active, read-only."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        images = FirmwareImage.objects.filter(is_active=True)
+        device_model = request.query_params.get("device_model")
+        if device_model:
+            images = images.filter(device_model=device_model)
+        return Response([serialize_firmware_image(img, request) for img in images])

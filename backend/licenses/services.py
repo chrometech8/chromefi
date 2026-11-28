@@ -1,0 +1,276 @@
+from django.contrib.auth import authenticate
+from django.db import transaction
+from django.utils import timezone
+
+from accounts.models import User
+from licenses.models import (
+    License,
+    LicenseStatus,
+    LicenseTransferLog,
+    LicenseTransferOffer,
+    TransferOfferStatus,
+)
+
+
+class DeviceAlreadyLicensed(Exception):
+    pass
+
+
+class LicenseNotFound(Exception):
+    pass
+
+
+class InvalidCredentials(Exception):
+    pass
+
+
+class LicenseNotActivatable(Exception):
+    def __init__(self, status: str):
+        self.status = status
+        super().__init__(status)
+
+
+class LicenseNotTransferable(Exception):
+    def __init__(self, status: str):
+        self.status = status
+        super().__init__(status)
+
+
+class TransferAlreadyPending(Exception):
+    pass
+
+
+class SameOwnerTransfer(Exception):
+    pass
+
+
+class OfferNotPending(Exception):
+    pass
+
+
+class NotYourOffer(Exception):
+    pass
+
+
+def generate_licenses(*, count: int) -> list[License]:
+    """Bulk-creates `count` blank license keys -- no owner, no device yet.
+    An admin assigns one to a customer afterwards via the Transfer action
+    (licenses list, searched up by email), and the device itself supplies
+    its own MAC the first time it activates (see activate_license)."""
+    return License.objects.bulk_create([License() for _ in range(count)])
+
+
+def set_license_status(*, license_obj: License, status: str) -> License:
+    license_obj.status = status
+    license_obj.save()
+    return license_obj
+
+
+def release_license_device(*, license_obj: License) -> License:
+    """Unbinds whatever device currently holds this license ("Revoke" on
+    the owner's own Machines page, or an admin cleanup) -- keeps the owner
+    and status untouched, just clears device_id so the key is free to be
+    activated again. The machine that was using it finds out on its own
+    next check-in: licenses.services.validate_license / activate_license
+    both compare against device_id, so a now-blank value simply stops
+    matching that MAC and the device 404s as "not_found" -- exactly like a
+    key that never existed for it, which (per licenses/license-check.sh on
+    the PisoWifi side) makes the device fall back to its own local
+    trial-expiry math instead of staying "active" forever."""
+    if license_obj.device_id:
+        license_obj.device_id = ""
+        license_obj.save(update_fields=["device_id"])
+    return license_obj
+
+
+# A license is only usable (can be activated, transferred, or counted as
+# "valid" to a device) while its status is literally ACTIVE. EXPIRED was
+# previously missing from this check -- an admin manually setting status
+# to "expired" (not just the date-based auto-expiry below) had no actual
+# effect on usability, which contradicted its own label. Flipping status
+# back to ACTIVE (the admin's own status dropdown) is what undoes any of
+# these -- nothing else needs to be touched for a license to become fully
+# usable again everywhere these checks run.
+UNUSABLE_STATUSES = (LicenseStatus.SUSPENDED, LicenseStatus.EXPIRED, LicenseStatus.REVOKED)
+
+
+def is_license_usable(license_obj: License) -> bool:
+    if license_obj.status in UNUSABLE_STATUSES:
+        return False
+    if license_obj.expires_at and license_obj.expires_at <= timezone.now():
+        return False
+    return True
+
+
+@transaction.atomic
+def validate_license(*, license_key: str, device_id: str) -> License:
+    """Called by the router itself on boot and periodically after -- the one
+    place "is this device still licensed" gets decided, so the admin list's
+    own status column and a router's own go/no-go check can never disagree
+    about what ACTIVE-but-past-expires_at actually means."""
+    try:
+        license_obj = License.objects.select_for_update().get(license_key=license_key)
+    except License.DoesNotExist:
+        raise LicenseNotFound from None
+    if license_obj.device_id != device_id:
+        raise LicenseNotFound
+
+    # Auto-expire on the router's own check-in, not just when an admin next
+    # opens the record -- otherwise the dashboard could keep showing
+    # "active" indefinitely for a license nobody has looked at since it
+    # lapsed.
+    if (
+        license_obj.status == LicenseStatus.ACTIVE
+        and license_obj.expires_at
+        and license_obj.expires_at <= timezone.now()
+    ):
+        license_obj.status = LicenseStatus.EXPIRED
+
+    license_obj.last_validated_at = timezone.now()
+    license_obj.save()
+    return license_obj
+
+
+@transaction.atomic
+def activate_license(
+    *, license_key: str, device_id: str, email: str, password: str
+) -> License:
+    """Called by the PisoWifi device itself once its 3-day local trial has
+    lapsed (System > License Activation): the operator supplies a license
+    key plus their own ChromeFi Manager account credentials, and the
+    device forwards its own MAC automatically -- never typed in by anyone.
+    Requires the key to already be assigned (via the Transfer action) to
+    the exact account authenticating here; the first device to activate an
+    assigned-but-unclaimed key binds device_id permanently (until the next
+    Transfer clears it), same as validate_license checks from then on.
+    Mirrors validate_license's not-found/mismatch handling throughout --
+    never reveals which specific check failed."""
+    user = authenticate(username=email, password=password)
+    if user is None:
+        raise InvalidCredentials
+
+    try:
+        license_obj = License.objects.select_for_update().get(license_key=license_key)
+    except License.DoesNotExist:
+        raise LicenseNotFound from None
+
+    if license_obj.owner_id is None or license_obj.owner_id != user.id:
+        raise LicenseNotFound
+
+    if license_obj.status in UNUSABLE_STATUSES:
+        raise LicenseNotActivatable(license_obj.status)
+
+    update_fields = ["status", "last_validated_at"]
+    if license_obj.device_id:
+        if license_obj.device_id != device_id:
+            raise LicenseNotFound
+    else:
+        if License.objects.filter(device_id=device_id).exclude(pk=license_obj.pk).exists():
+            raise DeviceAlreadyLicensed(device_id)
+        license_obj.device_id = device_id
+        update_fields.append("device_id")
+
+    license_obj.status = LicenseStatus.ACTIVE
+    license_obj.last_validated_at = timezone.now()
+    license_obj.save(update_fields=update_fields)
+    return license_obj
+
+
+@transaction.atomic
+def assign_license_owner(
+    *,
+    license_obj: License,
+    owner: User,
+    performed_by_email: str,
+    initiated_by: User | None = None,
+    note: str = "",
+) -> License:
+    """The actual reassignment -- only ever called from
+    accept_transfer_offer once the recipient has agreed to it, never
+    directly from a view. Writes one LicenseTransferLog row first so the
+    audit trail always has the "before" owner even if something below
+    fails. Releases device_id so the new owner's own device can claim it
+    fresh on next activation -- "transfer" means handing the key to
+    someone else's machine, not just relabeling whichever device already
+    holds it."""
+    LicenseTransferLog.objects.create(
+        license=license_obj,
+        from_owner=license_obj.owner,
+        to_owner=owner,
+        performed_by_email=performed_by_email,
+        initiated_by=initiated_by,
+        note=note,
+    )
+    license_obj.owner = owner
+    license_obj.device_id = ""
+    license_obj.save(update_fields=["owner", "device_id"])
+    return license_obj
+
+
+@transaction.atomic
+def create_transfer_offer(
+    *, license_obj: License, to_user: User, created_by: User, note: str = ""
+) -> LicenseTransferOffer:
+    """Transferring doesn't move ownership on the spot -- it sends an
+    offer the recipient has to Accept (see accept_transfer_offer) before
+    License.owner actually changes. Nothing about the license itself
+    changes yet; the current owner keeps using it exactly as before until
+    the offer is answered. `created_by` is whoever clicked Transfer (an
+    admin, or the owner themselves for self-service) -- carried through to
+    the eventual LicenseTransferLog so a member's own transfer-log view
+    can tell an admin-initiated transfer apart from a member-to-member
+    one (see licenses.views.LicenseTransferLogListView)."""
+    if license_obj.status in UNUSABLE_STATUSES:
+        raise LicenseNotTransferable(license_obj.status)
+    if license_obj.owner_id == to_user.id:
+        raise SameOwnerTransfer
+    if LicenseTransferOffer.objects.filter(
+        license=license_obj, status=TransferOfferStatus.PENDING
+    ).exists():
+        raise TransferAlreadyPending
+
+    return LicenseTransferOffer.objects.create(
+        license=license_obj,
+        from_owner=license_obj.owner,
+        to_user=to_user,
+        created_by=created_by,
+        note=note,
+    )
+
+
+@transaction.atomic
+def accept_transfer_offer(*, offer: LicenseTransferOffer, accepting_user: User) -> License:
+    if offer.status != TransferOfferStatus.PENDING:
+        raise OfferNotPending
+    if offer.to_user_id != accepting_user.id:
+        raise NotYourOffer
+    # Status can change between the offer being sent and being accepted
+    # (an admin could suspend/revoke it in the meantime) -- re-check here
+    # too, not just at send time.
+    if offer.license.status in UNUSABLE_STATUSES:
+        raise LicenseNotTransferable(offer.license.status)
+
+    license_obj = assign_license_owner(
+        license_obj=offer.license,
+        owner=offer.to_user,
+        performed_by_email=accepting_user.email,
+        initiated_by=offer.created_by,
+        note=offer.note,
+    )
+    offer.status = TransferOfferStatus.ACCEPTED
+    offer.responded_at = timezone.now()
+    offer.save(update_fields=["status", "responded_at"])
+    return license_obj
+
+
+@transaction.atomic
+def decline_transfer_offer(*, offer: LicenseTransferOffer, declining_user: User) -> LicenseTransferOffer:
+    if offer.status != TransferOfferStatus.PENDING:
+        raise OfferNotPending
+    if offer.to_user_id != declining_user.id:
+        raise NotYourOffer
+
+    offer.status = TransferOfferStatus.DECLINED
+    offer.responded_at = timezone.now()
+    offer.save(update_fields=["status", "responded_at"])
+    return offer

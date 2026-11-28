@@ -1,0 +1,8 @@
+.env.docker-compose
+!.env.docker-compose.example
+
+# OS and editor cruft, repo-wide. Each stack's own .gitignore (backend/, frontend/)
+# handles its runtime/build artifacts only, not this, so it isn't duplicated per stack.
+.DS_Store
+.vscode/
+.idea/

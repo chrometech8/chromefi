@@ -1,0 +1,12 @@
+export const ROLES = ['admin', 'member'] as const
+
+export type Role = (typeof ROLES)[number]
+
+export type Member = {
+  id: number
+  email: string
+  name: string
+  role: Role
+  isActive: boolean
+  hasSetPassword: boolean
+}

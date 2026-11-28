@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light only" />
+    <meta name="supported-color-schemes" content="light only" />
+    <title>{{ title }}</title>
+  </head>
+  <body style="margin:0;padding:0;background:#eef3fc;font-family:'Plus Jakarta Sans','Inter','Segoe UI',Helvetica,Arial,sans-serif;color:#071426;-webkit-font-smoothing:antialiased;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">
+      {{ preheader }}
+    </div>
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef3fc;padding:32px 12px;">
+      <tr>
+        <td align="center">
+
+          <!-- Brand row -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;margin:0 auto 14px auto;">
+            <tr>
+              <td style="padding:0 4px;font-size:12px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:#0e40cc;">
+                {{ brand_name }}
+              </td>
+              <td align="right" style="padding:0 4px;font-size:12px;color:#4a6888;">
+                Licensing Portal
+              </td>
+            </tr>
+          </table>
+
+          <!-- Card -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background:#ffffff;border:1px solid #e4edf8;border-radius:22px;overflow:hidden;box-shadow:0 16px 40px rgba(7,20,38,0.06);">
+
+            <!-- Hero (dark navy) -->
+            <tr>
+              <td style="padding:36px 36px 32px 36px;background:#04122a;background-image:linear-gradient(160deg,#04122a 0%,#061a3a 50%,#0a2657 100%);color:#e8f0ff;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td>
+                      <span style="display:inline-block;padding:6px 12px 6px 8px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.06);border-radius:999px;color:{{ level_pill_text }};font-size:11px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;">
+                        <span style="display:inline-block;width:16px;height:16px;line-height:16px;text-align:center;border-radius:999px;background:{{ level_accent }};color:#04122a;font-size:10px;font-weight:900;vertical-align:middle;margin-right:8px;">{{ level_icon_glyph|safe }}</span>{{ event_label }}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:18px;font-size:28px;line-height:1.12;font-weight:800;letter-spacing:-0.01em;color:#ffffff;">
+                      {{ title }}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:12px;font-size:15px;line-height:1.6;color:#b8cdf0;">
+                      {{ subtitle }}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Body -->
+            <tr>
+              <td style="padding:32px 36px 8px 36px;">
+                <p style="margin:0 0 14px 0;font-size:14px;line-height:1.55;color:#1a3050;">
+                  Hello <strong style="color:#071426;">{{ greeting_name }}</strong>,
+                </p>
+
+                {% if summary_lines %}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;">
+                  {% for line in summary_lines %}
+                  <tr>
+                    <td valign="top" style="padding:6px 10px 6px 0;width:14px;">
+                      <span style="display:inline-block;width:6px;height:6px;border-radius:999px;background:{{ level_accent }};"></span>
+                    </td>
+                    <td style="padding:4px 0;font-size:14px;line-height:1.6;color:#1a3050;">
+                      {{ line }}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </table>
+                {% endif %}
+
+                {% if detail_rows %}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;background:#f8fafd;border:1px solid #e4edf8;border-radius:14px;">
+                  {% for row in detail_rows %}
+                  <tr>
+                    <td style="padding:14px 18px;{% if not forloop.last %}border-bottom:1px solid #e4edf8;{% endif %}">
+                      <div style="font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#4a6888;">{{ row.label }}</div>
+                      <div style="margin-top:5px;font-size:15px;font-weight:600;color:#071426;word-break:break-all;">{{ row.value }}</div>
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </table>
+                {% endif %}
+
+                {% if notice_label or notice_text %}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;background:{{ level_notice_bg }};border:1px solid {{ level_notice_border }};border-left:4px solid {{ level_accent }};border-radius:12px;">
+                  <tr>
+                    <td style="padding:14px 16px;">
+                      {% if notice_label %}
+                      <div style="font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:{{ level_notice_label }};">{{ notice_label }}</div>
+                      {% endif %}
+                      {% if notice_text %}
+                      <div style="margin-top:6px;font-size:13px;line-height:1.6;color:#1a3050;">{{ notice_text }}</div>
+                      {% endif %}
+                    </td>
+                  </tr>
+                </table>
+                {% endif %}
+
+                {% if action_label and action_url %}
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px 0;">
+                  <tr>
+                    <td align="center" bgcolor="#1352f0" style="border-radius:12px;background:#1352f0;background-image:linear-gradient(135deg,#0e40cc,#2a6af5);box-shadow:0 10px 22px rgba(19,82,240,0.28);">
+                      <a href="{{ action_url }}" target="_blank" style="display:inline-block;padding:14px 26px;font-size:14px;font-weight:700;letter-spacing:0.02em;color:#ffffff;text-decoration:none;border-radius:12px;">
+                        {{ action_label }} &rarr;
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                {% if action_url %}
+                <p style="margin:-6px 0 18px 0;font-size:12px;line-height:1.55;color:#7a96b4;word-break:break-all;">
+                  Or copy this link: <span style="color:#0e40cc;">{{ action_url }}</span>
+                </p>
+                {% endif %}
+                {% endif %}
+
+                <p style="margin:18px 0 0 0;font-size:13px;line-height:1.6;color:#4a6888;">
+                  Need support? Email
+                  <a href="mailto:{{ support_email }}" style="color:#0e40cc;text-decoration:none;font-weight:700;">{{ support_email }}</a>
+                </p>
+              </td>
+            </tr>
+
+            <!-- Trust strip -->
+            <tr>
+              <td style="padding:18px 36px 18px 36px;border-top:1px solid #e4edf8;background:#f8fafd;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="font-size:11px;font-weight:700;letter-spacing:0.10em;text-transform:uppercase;color:#7a96b4;">
+                      &#9679; Encrypted &nbsp;&nbsp; &#9679; Audited
+                    </td>
+                    <td align="right" style="font-size:11px;color:#7a96b4;">
+                      Sent to {{ recipient_email }}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td style="padding:18px 36px 28px 36px;font-size:12px;line-height:1.55;color:#7a96b4;">
+                {% if footer_text %}{{ footer_text }}{% else %}This is an automated email from {{ brand_name }}.{% endif %}
+              </td>
+            </tr>
+          </table>
+
+          <!-- Outer footer -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;margin:18px auto 0 auto;">
+            <tr>
+              <td align="center" style="font-size:11px;line-height:1.55;color:#7a96b4;">
+                &copy; {{ brand_name }} &middot; Licensing for the ChromeFi PisoWifi fleet.
+              </td>
+            </tr>
+          </table>
+
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

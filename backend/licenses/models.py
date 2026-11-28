@@ -1,0 +1,185 @@
+import secrets
+import string
+
+from django.conf import settings
+from django.db import models
+
+
+class LicenseStatus(models.TextChoices):
+    # No TRIAL state here -- a key generated in ChromeFi Manager is a real,
+    # lifetime license the moment it exists. (The PisoWifi device's own
+    # 3-day grace period before it needs one of these keys is tracked
+    # entirely on-device and never touches this model at all.)
+    ACTIVE = "active", "Active"
+    SUSPENDED = "suspended", "Suspended"
+    EXPIRED = "expired", "Expired"
+    REVOKED = "revoked", "Revoked"
+
+
+# "CF" + 12 alphanumeric chars, 14 total -- short enough to type into the
+# PisoWifi device's own License Activation form by hand, unlike the old
+# dash-grouped hex key (kept working for any already-issued key, since
+# nothing downstream validates format, only exact match).
+_KEY_ALPHABET = string.ascii_uppercase + string.digits
+_KEY_PREFIX = "CF"
+_KEY_RANDOM_LENGTH = 12
+
+
+def generate_license_key() -> str:
+    suffix = "".join(secrets.choice(_KEY_ALPHABET) for _ in range(_KEY_RANDOM_LENGTH))
+    return f"{_KEY_PREFIX}{suffix}"
+
+
+class License(models.Model):
+    license_key = models.CharField(
+        max_length=64, unique=True, default=generate_license_key, editable=False
+    )
+    # Who this key is for -- set via the Transfer action (searched up by
+    # email), not typed in free text. Required before the key can be
+    # activated (see licenses.services.activate_license); SET_NULL rather
+    # than CASCADE so deleting an account doesn't silently delete the
+    # license history tied to it.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="licenses",
+    )
+    # Blank until the PisoWifi device itself sends its MAC on first
+    # activation (licenses.services.activate_license) -- never typed in by
+    # an admin. Many rows can share the blank value (freshly generated,
+    # not yet activated), so uniqueness is only enforced once it's set --
+    # see the partial unique constraint below.
+    device_id = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="The PisoWifi router's own MAC address -- set automatically when the device activates this key.",
+    )
+    plan = models.CharField(max_length=100, blank=True)
+    status = models.CharField(
+        max_length=32, choices=LicenseStatus.choices, default=LicenseStatus.ACTIVE
+    )
+    issued_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(
+        null=True, blank=True, help_text="Blank means it never expires."
+    )
+    last_validated_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ("-issued_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device_id"],
+                condition=~models.Q(device_id=""),
+                name="license_device_id_unique_when_set",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        owner_label = self.owner.email if self.owner_id else "unassigned"
+        return f"{self.license_key} ({owner_label})"
+
+
+class LicenseOffer(models.Model):
+    """A named, priced plan an admin can pick when issuing a license (e.g.
+    LITE / PRO) -- decoupled from License.plan (still free text) so existing
+    licenses never need updating when an offer's price or name changes."""
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.CharField(max_length=255, blank=True)
+    price_php = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    duration_days = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Blank means the issued license never expires."
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TransferOfferStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    ACCEPTED = "accepted", "Accepted"
+    DECLINED = "declined", "Declined"
+
+
+class LicenseTransferOffer(models.Model):
+    """A transfer doesn't move ownership immediately -- it creates one of
+    these, and the recipient has to Accept it (see
+    licenses.services.accept_transfer_offer) before License.owner actually
+    changes. Declining, or just never responding, leaves the license
+    exactly where it was. Only one PENDING offer can exist per license at
+    a time (enforced in licenses.services.create_transfer_offer) --
+    accepting or declining it is what allows a new one to be sent."""
+
+    license = models.ForeignKey(License, on_delete=models.CASCADE, related_name="transfer_offers")
+    from_owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    to_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="incoming_license_offers"
+    )
+    # Who actually clicked Transfer -- may be an admin acting on someone
+    # else's behalf, or the owner themselves (self-service). Distinct from
+    # from_owner/to_owner (who's deciding/receiving): an admin assigning a
+    # freshly-generated, still-unowned key has from_owner=None, so without
+    # this field there'd be no way to tell "ChromeFi Manager staff handed
+    # this out" apart from "one member sent it to another" -- see
+    # licenses.views.LicenseTransferLogListView, which hides admin-
+    # initiated transfers from a member's own transfer-log view.
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    note = models.CharField(max_length=255, blank=True)
+    status = models.CharField(
+        max_length=16, choices=TransferOfferStatus.choices, default=TransferOfferStatus.PENDING
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        return f"{self.license.license_key} -> {self.to_user.email} ({self.status})"
+
+
+class LicenseTransferLog(models.Model):
+    """One row per completed license transfer (owner reassignment) -- an
+    audit trail, not the current state (License.owner itself holds that).
+    Never edited or deleted once written. Transferring also releases the
+    license's device_id (see licenses.services.assign_license_owner), so
+    the new owner's own device can claim it fresh on next activation."""
+
+    license = models.ForeignKey(License, on_delete=models.CASCADE, related_name="transfer_logs")
+    from_owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    to_owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    performed_by_email = models.EmailField(blank=True)
+    # Copied from the originating LicenseTransferOffer.created_by -- who
+    # actually sent the transfer, which (per accept_transfer_offer)
+    # performed_by_email above can't tell you, since that's always
+    # whoever accepted it (the recipient), not whoever sent it.
+    initiated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    note = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        from_label = self.from_owner.email if self.from_owner_id else "unassigned"
+        to_label = self.to_owner.email if self.to_owner_id else "unassigned"
+        return f"{self.license.license_key}: {from_label} -> {to_label}"
