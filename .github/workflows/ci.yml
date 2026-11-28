@@ -153,14 +153,14 @@ jobs:
       # single PR can fix; flip to '1' once the team's reviewed the
       # baseline noise level and is ready to gate on it.
       - name: Scan backend image (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: chromefi-manager-backend-ci
           severity: CRITICAL,HIGH
           exit-code: "0"
 
       - name: Scan frontend image (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: chromefi-manager-frontend-ci
           severity: CRITICAL,HIGH
