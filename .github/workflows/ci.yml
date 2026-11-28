@@ -38,7 +38,11 @@ jobs:
 
       - name: Install backend dependencies
         working-directory: backend
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Backend lint (ruff)
+        working-directory: backend
+        run: ruff check .
 
       - name: Django system check
         working-directory: backend
@@ -82,6 +86,10 @@ jobs:
       - name: Frontend lint
         working-directory: frontend
         run: npm run lint
+
+      - name: Frontend unit tests
+        working-directory: frontend
+        run: npm run test
 
       - name: Frontend production build
         working-directory: frontend
@@ -166,9 +174,102 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: "0"
 
+  # Exercises frontend + backend + db wired together through the actual
+  # local-dev docker-compose.yml stack -- unit tests/lint above never prove
+  # the pieces talk to each other correctly, this does.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      # CI-only values, not copies of the real .env.docker-compose.example/
+      # backend/.env.example (whose own DB passwords don't match each other
+      # by default) -- generated explicitly here so db/backend always agree,
+      # and EMAIL_BACKEND is swapped to console so signup doesn't attempt a
+      # real SMTP send from a CI runner.
+      - name: Write local env files
+        run: |
+          cat > .env.docker-compose <<'EOF'
+          POSTGRES_DB=chromefi_manager_ci
+          POSTGRES_USER=chromefi_manager
+          POSTGRES_PASSWORD=ci-password
+          EOF
+          cat > backend/.env.development <<'EOF'
+          DJANGO_SECRET_KEY=ci-secret-key
+          DJANGO_DEBUG=true
+          DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+          DATABASE_HOST=localhost
+          DATABASE_PORT=5434
+          DATABASE_NAME=chromefi_manager_ci
+          DATABASE_USER=chromefi_manager
+          DATABASE_PASSWORD=ci-password
+          CORS_ALLOWED_ORIGINS=http://localhost:3100
+          CSRF_TRUSTED_ORIGINS=http://localhost:3100
+          CHROMEFI_MANAGER_FRONTEND_URL=http://localhost:3100
+          EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+          EMAIL_HOST_USER=
+          EMAIL_HOST_PASSWORD=
+          EMAIL_USE_TLS=true
+          EMAIL_USE_SSL=false
+          EMAIL_TIMEOUT=15
+          EMAIL_FAIL_SILENTLY=false
+          DEFAULT_FROM_EMAIL=info@chrome-technology.com
+          STORAGE_BACKEND=local
+          EOF
+          cat > frontend/.env.development <<'EOF'
+          VITE_API_BASE_URL=http://localhost:8010/api
+          PORT=3100
+          EOF
+
+      - name: Start the stack
+        run: docker compose up -d --build
+
+      - name: Wait for backend + frontend to be ready
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:8010/api/health/ >/dev/null && curl -fsS http://localhost:3100/ >/dev/null; then
+              echo "Stack is up."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Stack never became ready."
+          docker compose logs
+          exit 1
+
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run E2E smoke test
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report/
+          retention-days: 7
+
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose logs
+
   publish-images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [validate, security-audit]
+    needs: [validate, security-audit, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -233,3 +334,257 @@ jobs:
             ${{ env.ECR_REGISTRY }}/${{ env.FRONTEND_ECR_REPOSITORY }}:${{ github.sha }}
           cache-from: type=gha,scope=manager-frontend
           cache-to: type=gha,mode=max,scope=manager-frontend
+
+  # Runs automatically right after publish-images, same push-to-main run --
+  # no manual trigger/confirmation step. `environment: production` is still
+  # a free, zero-cost gate: add required reviewers to that Environment in
+  # repo Settings any time you want a manual approval back, without
+  # touching this file.
+  deploy:
+    needs: [publish-images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    env:
+      AWS_DEPLOY_ROLE_ARN: arn:aws:iam::857876980039:role/chromefi-manager-github-actions-deploy
+      # Must match chrometech-infra-chromefi's own `terraform output
+      # s3_bucket_name` exactly -- verify before first use.
+      DEPLOY_ARTIFACT_BUCKET: chromefi-prod-attachments-857876980039-ap-southeast-1
+      DEPLOY_PATH: /opt/chromefi-manager
+      # Postgres runs as a container on the instance itself (service "db" in
+      # docker-compose.staging.yml), not RDS -- these are fixed, non-secret
+      # config, same as DJANGO_ALLOWED_HOSTS/CORS below.
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: chromefi_manager
+      DATABASE_USER: chromefi_manager
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Resolve production ChromeFi Manager instance
+        id: target
+        run: |
+          INSTANCE_IDS="$(aws ec2 describe-instances \
+            --region "${AWS_REGION}" \
+            --filters \
+              Name=tag:Project,Values=chromefi \
+              Name=tag:Role,Values=chromefi-manager \
+              Name=instance-state-name,Values=running \
+            --query 'Reservations[].Instances[].InstanceId' \
+            --output text)"
+          set -- ${INSTANCE_IDS}
+          if [[ "$#" -ne 1 ]]; then
+            echo "Expected exactly one running ChromeFi Manager instance, found: ${INSTANCE_IDS:-none}"
+            exit 1
+          fi
+          echo "instance_id=$1" >> "${GITHUB_OUTPUT}"
+
+      - name: Build release archive
+        run: |
+          git archive --format=tar.gz --output "${RUNNER_TEMP}/manager-release-${GITHUB_SHA}.tar.gz" HEAD
+
+      - name: Validate production secrets
+        env:
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          EMAIL_HOST_PASSWORD: ${{ secrets.EMAIL_HOST_PASSWORD }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+        run: |
+          [[ -n "${DJANGO_SECRET_KEY}" ]] || { echo "Missing secret: DJANGO_SECRET_KEY"; exit 1; }
+          [[ -n "${DATABASE_PASSWORD}" ]] || { echo "Missing secret: DATABASE_PASSWORD"; exit 1; }
+          [[ -n "${EMAIL_HOST_PASSWORD}" ]] || { echo "Missing secret: EMAIL_HOST_PASSWORD"; exit 1; }
+          [[ -n "${CLOUDFLARE_TUNNEL_TOKEN}" ]] || { echo "Missing secret: CLOUDFLARE_TUNNEL_TOKEN"; exit 1; }
+
+      - name: Build .env.staging
+        # Assembled entirely here, from repo secrets -- the instance never
+        # constructs or stores this itself, it only ever downloads the
+        # finished file (see "Upload .env.staging" below and
+        # ops/deploy/remote-apply-release.sh).
+        env:
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          EMAIL_HOST_PASSWORD: ${{ secrets.EMAIL_HOST_PASSWORD }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          PUBLIC_DOMAIN: chromefi.chrome-technology.com
+        run: |
+          cat > "${RUNNER_TEMP}/env.staging" <<EOF
+          DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}
+          DJANGO_DEBUG=false
+          DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,${PUBLIC_DOMAIN}
+
+          DATABASE_HOST=${DATABASE_HOST}
+          DATABASE_PORT=${DATABASE_PORT}
+          DATABASE_NAME=${DATABASE_NAME}
+          DATABASE_USER=${DATABASE_USER}
+          DATABASE_PASSWORD=${DATABASE_PASSWORD}
+
+          POSTGRES_DB=${DATABASE_NAME}
+          POSTGRES_USER=${DATABASE_USER}
+          POSTGRES_PASSWORD=${DATABASE_PASSWORD}
+
+          CORS_ALLOWED_ORIGINS=https://${PUBLIC_DOMAIN}
+          CSRF_TRUSTED_ORIGINS=https://${PUBLIC_DOMAIN}
+          CHROMEFI_MANAGER_FRONTEND_URL=https://${PUBLIC_DOMAIN}
+
+          STORAGE_BACKEND=s3
+          AWS_STORAGE_BUCKET_NAME=${DEPLOY_ARTIFACT_BUCKET}
+          AWS_S3_REGION_NAME=${AWS_REGION}
+
+          EMAIL_HOST_PASSWORD=${EMAIL_HOST_PASSWORD}
+
+          CLOUDFLARE_TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+          EOF
+
+      # No retry loop needed here (unlike the old standalone
+      # deploy-production.yml workflow) -- `needs: publish-images` already
+      # guarantees both tags exist in this same run before this job starts.
+      - name: Verify release images exist
+        run: |
+          aws ecr describe-images --region "${AWS_REGION}" \
+            --repository-name "${BACKEND_ECR_REPOSITORY}" --image-ids imageTag="${GITHUB_SHA}" >/dev/null
+          aws ecr describe-images --region "${AWS_REGION}" \
+            --repository-name "${FRONTEND_ECR_REPOSITORY}" --image-ids imageTag="${GITHUB_SHA}" >/dev/null
+
+      - name: Create short-lived ECR login token
+        id: ecr-login
+        run: |
+          echo "docker_password_b64=$(aws ecr get-login-password --region "${AWS_REGION}" | base64 -w 0)" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload release bundle
+        id: bundle
+        run: |
+          BUNDLE_KEY="ci-releases/${GITHUB_SHA}-${GITHUB_RUN_ID}.tar.gz"
+          aws s3 cp \
+            "${RUNNER_TEMP}/manager-release-${GITHUB_SHA}.tar.gz" \
+            "s3://${DEPLOY_ARTIFACT_BUCKET}/${BUNDLE_KEY}" \
+            --region "${AWS_REGION}" \
+            --sse AES256
+          echo "bundle_key=${BUNDLE_KEY}" >> "${GITHUB_OUTPUT}"
+          echo "bundle_url=$(aws s3 presign "s3://${DEPLOY_ARTIFACT_BUCKET}/${BUNDLE_KEY}" --region "${AWS_REGION}" --expires-in 900)" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload .env.staging
+        id: envfile
+        run: |
+          ENV_KEY="ci-releases/${GITHUB_SHA}-${GITHUB_RUN_ID}.env"
+          aws s3 cp \
+            "${RUNNER_TEMP}/env.staging" \
+            "s3://${DEPLOY_ARTIFACT_BUCKET}/${ENV_KEY}" \
+            --region "${AWS_REGION}" \
+            --sse AES256
+          echo "env_key=${ENV_KEY}" >> "${GITHUB_OUTPUT}"
+          echo "env_url=$(aws s3 presign "s3://${DEPLOY_ARTIFACT_BUCKET}/${ENV_KEY}" --region "${AWS_REGION}" --expires-in 900)" >> "${GITHUB_OUTPUT}"
+
+      - name: Run production deploy command over SSM
+        id: ssm
+        run: |
+          INSTANCE_ID='${{ steps.target.outputs.instance_id }}'
+          COMMANDS_FILE="${RUNNER_TEMP}/ssm-commands.json"
+          python3 <<'PY'
+          import json
+          import os
+          import shlex
+          from pathlib import Path
+
+          archive_url = os.environ["ARCHIVE_URL"]
+          env_url = os.environ["ENV_URL"]
+          archive_path = f"/tmp/manager-release-{os.environ['GITHUB_SHA']}.tar.gz"
+          release_dir = f"/tmp/manager-release-{os.environ['GITHUB_SHA']}"
+          deploy_path = os.environ["DEPLOY_PATH"]
+          aws_region = os.environ["AWS_REGION"]
+          ecr_registry = os.environ["ECR_REGISTRY"]
+          backend_image = os.environ["BACKEND_IMAGE"]
+          frontend_image = os.environ["FRONTEND_IMAGE"]
+          ecr_password_b64 = os.environ["ECR_PASSWORD_B64"]
+
+          commands = [
+              "set -eu",
+              f"rm -rf '{release_dir}'",
+              f"mkdir -p '{release_dir}'",
+              f"curl -fsSL '{archive_url}' -o '{archive_path}'",
+              f"tar -xzf '{archive_path}' -C '{release_dir}'",
+              (
+                f"bash '{release_dir}/ops/deploy/remote-apply-release.sh' "
+                f"'{release_dir}' '{deploy_path}' '{aws_region}' '{ecr_registry}' '{backend_image}' '{frontend_image}' '{ecr_password_b64}' "
+                f"{shlex.quote(env_url)}"
+              ),
+              f"rm -rf '{release_dir}' '{archive_path}'",
+          ]
+
+          Path(os.environ["COMMANDS_FILE"]).write_text(json.dumps({"commands": commands}))
+          PY
+          COMMAND_ID="$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --comment "ChromeFi Manager production deploy ${GITHUB_SHA}" \
+            --timeout-seconds 3600 \
+            --parameters "file://${COMMANDS_FILE}" \
+            --query 'Command.CommandId' \
+            --output text)"
+          echo "command_id=${COMMAND_ID}" >> "${GITHUB_OUTPUT}"
+          echo "instance_id=${INSTANCE_ID}" >> "${GITHUB_OUTPUT}"
+        env:
+          ARCHIVE_URL: ${{ steps.bundle.outputs.bundle_url }}
+          ENV_URL: ${{ steps.envfile.outputs.env_url }}
+          COMMANDS_FILE: ${{ runner.temp }}/ssm-commands.json
+          BACKEND_IMAGE: ${{ env.ECR_REGISTRY }}/${{ env.BACKEND_ECR_REPOSITORY }}:${{ github.sha }}
+          FRONTEND_IMAGE: ${{ env.ECR_REGISTRY }}/${{ env.FRONTEND_ECR_REPOSITORY }}:${{ github.sha }}
+          ECR_PASSWORD_B64: ${{ steps.ecr-login.outputs.docker_password_b64 }}
+
+      - name: Wait for SSM deploy result
+        run: |
+          COMMAND_ID='${{ steps.ssm.outputs.command_id }}'
+          INSTANCE_ID='${{ steps.ssm.outputs.instance_id }}'
+          for _ in $(seq 1 90); do
+            STATUS="$(aws ssm get-command-invocation \
+              --region "${AWS_REGION}" \
+              --command-id "${COMMAND_ID}" \
+              --instance-id "${INSTANCE_ID}" \
+              --query 'Status' \
+              --output text)"
+            case "${STATUS}" in
+              Pending|InProgress|Delayed)
+                sleep 10
+                ;;
+              Success)
+                aws ssm get-command-invocation \
+                  --region "${AWS_REGION}" \
+                  --command-id "${COMMAND_ID}" \
+                  --instance-id "${INSTANCE_ID}" \
+                  --query 'StandardOutputContent' \
+                  --output text
+                exit 0
+                ;;
+              *)
+                aws ssm get-command-invocation \
+                  --region "${AWS_REGION}" \
+                  --command-id "${COMMAND_ID}" \
+                  --instance-id "${INSTANCE_ID}" \
+                  --query 'StandardErrorContent' \
+                  --output text
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for SSM deploy command ${COMMAND_ID}"
+          exit 1
+
+      - name: Delete release artifacts
+        if: always()
+        run: |
+          if [[ -n "${{ steps.bundle.outputs.bundle_key }}" ]]; then
+            aws s3 rm "s3://${DEPLOY_ARTIFACT_BUCKET}/${{ steps.bundle.outputs.bundle_key }}" --region "${AWS_REGION}"
+          fi
+          if [[ -n "${{ steps.envfile.outputs.env_key }}" ]]; then
+            aws s3 rm "s3://${DEPLOY_ARTIFACT_BUCKET}/${{ steps.envfile.outputs.env_key }}" --region "${AWS_REGION}"
+          fi

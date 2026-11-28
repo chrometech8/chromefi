@@ -60,13 +60,13 @@ class SentEmail(models.Model):
     writes one row here on every call, so a failed SMTP send is visible in
     Django admin instead of only a server log line nobody's watching."""
 
-    CATEGORY_CHOICES = [
+    CATEGORY_CHOICES = (
         ("signup_welcome", "Signup welcome"),
         ("admin_signup_alert", "Admin signup alert"),
         ("password_reset", "Password reset"),
         ("set_password_invite", "Set password (invite)"),
-    ]
-    STATUS_CHOICES = [("sent", "Sent"), ("failed", "Failed")]
+    )
+    STATUS_CHOICES = (("sent", "Sent"), ("failed", "Failed"))
 
     category = models.CharField(max_length=48, choices=CATEGORY_CHOICES)
     subject = models.CharField(max_length=240)

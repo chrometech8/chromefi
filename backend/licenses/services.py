@@ -97,9 +97,7 @@ UNUSABLE_STATUSES = (LicenseStatus.SUSPENDED, LicenseStatus.EXPIRED, LicenseStat
 def is_license_usable(license_obj: License) -> bool:
     if license_obj.status in UNUSABLE_STATUSES:
         return False
-    if license_obj.expires_at and license_obj.expires_at <= timezone.now():
-        return False
-    return True
+    return not (license_obj.expires_at and license_obj.expires_at <= timezone.now())
 
 
 @transaction.atomic

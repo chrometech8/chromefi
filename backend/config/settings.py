@@ -205,7 +205,8 @@ if STORAGE_BACKEND == "s3":
         },
         "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
     }
-    MEDIA_URL = env.str("MEDIA_URL", default="")  # unused when STORAGES["default"] is S3 -- file.url is already absolute
+    # Unused when STORAGES["default"] is S3 -- file.url is already absolute.
+    MEDIA_URL = env.str("MEDIA_URL", default="")
 else:
     STORAGES = {
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},

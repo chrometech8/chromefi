@@ -9,7 +9,7 @@ def build_file_url(request, file_field) -> str:
     under local FileSystemStorage -- the frontend runs on a different
     origin/port than this API, so a bare path wouldn't resolve there."""
     url = file_field.url
-    if url.startswith("http://") or url.startswith("https://"):
+    if url.startswith(("http://", "https://")):
         return url
     return request.build_absolute_uri(url)
 

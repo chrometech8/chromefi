@@ -55,7 +55,8 @@ class License(models.Model):
         max_length=255,
         blank=True,
         default="",
-        help_text="The PisoWifi router's own MAC address -- set automatically when the device activates this key.",
+        help_text="The PisoWifi router's own MAC address -- set automatically when the device activates "
+        "this key.",
     )
     plan = models.CharField(max_length=100, blank=True)
     status = models.CharField(
@@ -70,13 +71,13 @@ class License(models.Model):
 
     class Meta:
         ordering = ("-issued_at",)
-        constraints = [
+        constraints = (
             models.UniqueConstraint(
                 fields=["device_id"],
                 condition=~models.Q(device_id=""),
                 name="license_device_id_unique_when_set",
             ),
-        ]
+        )
 
     def __str__(self) -> str:
         owner_label = self.owner.email if self.owner_id else "unassigned"

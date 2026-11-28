@@ -83,7 +83,9 @@ def _record_sent_email(
             error_message=error_message[:480],
         )
     except Exception:  # pragma: no cover -- logging only, never break the send path
-        logger.exception("Failed to record SentEmail audit row (category=%s recipient=%s)", category, recipient)
+        logger.exception(
+            "Failed to record SentEmail audit row (category=%s recipient=%s)", category, recipient
+        )
 
 
 def _dispatch_email(*, category: str, subject: str, recipient: str, text_body: str, html_body: str) -> bool:
@@ -148,7 +150,9 @@ def _send_event_email(
 
     text_body = render_to_string("accounts/email/premium_event.txt", context)
     html_body = render_to_string("accounts/email/premium_event.html", context)
-    return _dispatch_email(category=category, subject=subject, recipient=recipient, text_body=text_body, html_body=html_body)
+    return _dispatch_email(
+        category=category, subject=subject, recipient=recipient, text_body=text_body, html_body=html_body
+    )
 
 
 def send_signup_welcome_email(*, recipient_email: str, full_name: str) -> bool:

@@ -7,7 +7,8 @@ from django.db import models
 # model means adding a choice here (plus one nav entry/page prop on the
 # frontend), not a whole separate admin-managed "device models" table --
 # right-sized for "we only have one model today, but will add more."
-MAX_FIRMWARE_SIZE_BYTES = 64 * 1024 * 1024  # 64MB -- generous for a sysupgrade .bin, enough to catch a mistaken upload
+# 64MB -- generous for a sysupgrade .bin, enough to catch a mistaken upload.
+MAX_FIRMWARE_SIZE_BYTES = 64 * 1024 * 1024
 
 
 class DeviceModel(models.TextChoices):
@@ -38,7 +39,9 @@ class FirmwareImage(models.Model):
     through a FileField/Storage instead of saving to BASE_DIR by hand."""
 
     device_model = models.CharField(max_length=32, choices=DeviceModel.choices)
-    version = models.CharField(max_length=50, blank=True, help_text="Optional label, e.g. a build date or version string.")
+    version = models.CharField(
+        max_length=50, blank=True, help_text="Optional label, e.g. a build date or version string."
+    )
     file = models.FileField(
         upload_to=firmware_upload_path,
         max_length=500,

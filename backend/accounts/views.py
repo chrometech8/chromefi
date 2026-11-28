@@ -1,4 +1,3 @@
-from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
@@ -84,7 +83,9 @@ class SignupView(APIView):
             )
 
         login(request, user)
-        return Response({"status": "authenticated", "user": serialize_user(user)}, status=status.HTTP_201_CREATED)
+        return Response(
+            {"status": "authenticated", "user": serialize_user(user)}, status=status.HTTP_201_CREATED
+        )
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -145,7 +146,9 @@ class PasswordResetConfirmView(APIView):
         body = PasswordResetConfirmSerializer(data=request.data)
         body.is_valid(raise_exception=True)
 
-        user = resolve_user_from_reset_link(uid=body.validated_data["uid"], token=body.validated_data["token"])
+        user = resolve_user_from_reset_link(
+            uid=body.validated_data["uid"], token=body.validated_data["token"]
+        )
         if user is None:
             return Response({"detail": "Invalid or expired reset link."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -182,8 +185,12 @@ class MemberListCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if created:
-            send_set_password_invite_email(recipient_email=user.email, full_name=user.name, reset_url=build_reset_url(user))
-        return Response(serialize_member(user), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+            send_set_password_invite_email(
+                recipient_email=user.email, full_name=user.name, reset_url=build_reset_url(user)
+            )
+        return Response(
+            serialize_member(user), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
 
 
 class UserSearchView(APIView):

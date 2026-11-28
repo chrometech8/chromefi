@@ -7,7 +7,12 @@ from rest_framework.views import APIView
 
 from accounts.models import Role, User
 from accounts.permissions import IsAdmin
-from licenses.models import License, LicenseOffer, LicenseTransferLog, LicenseTransferOffer, TransferOfferStatus
+from licenses.models import (
+    License,
+    LicenseOffer,
+    LicenseTransferLog,
+    LicenseTransferOffer,
+)
 from licenses.serializers import (
     LicenseActivateSerializer,
     LicenseGenerateSerializer,
