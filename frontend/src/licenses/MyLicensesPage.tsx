@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Badge, Button, Card, Spinner, Table, Text, type TableColumn } from '@ds'
+import { Alert, Badge, Button, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet, apiPost } from '../api.ts'
 import { TransferPanel } from './TransferPanel.tsx'
 import { memberLicenseStatus, type License } from './types.ts'
@@ -35,7 +35,7 @@ export function MyLicensesPage() {
   }
 
   const columns: TableColumn<License>[] = [
-    { key: 'licenseKey', header: 'License Key', render: (l) => <span className="font-mono">{l.licenseKey}</span> },
+    { key: 'licenseKey', header: 'License Key', render: (l) => <CopyableValue value={l.licenseKey} label="Copy license key" /> },
     { key: 'deviceId', header: 'Device', render: (l) => <span className="font-mono">{l.deviceId || 'Not activated yet'}</span> },
     {
       key: 'status',

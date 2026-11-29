@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Badge, Button, Card, Spinner, Table, Text, type TableColumn } from '@ds'
+import { Alert, Badge, Button, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../api.ts'
 import { TransferPanel } from './TransferPanel.tsx'
 import { LICENSE_STATUSES, type License, type LicenseStatus } from './types.ts'
@@ -71,7 +71,7 @@ export function LicensesPage() {
       render: (l) => (l.ownerEmail ? (l.ownerName ? `${l.ownerName} <${l.ownerEmail}>` : l.ownerEmail) : '— unassigned —'),
     },
     { key: 'deviceId', header: 'Device ID', render: (l) => <span className="font-mono">{l.deviceId || '—'}</span> },
-    { key: 'licenseKey', header: 'License Key', render: (l) => <span className="font-mono">{l.licenseKey}</span> },
+    { key: 'licenseKey', header: 'License Key', render: (l) => <CopyableValue value={l.licenseKey} label="Copy license key" /> },
     {
       key: 'status',
       header: 'Status',

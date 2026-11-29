@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Badge, Button, Card, Spinner, Table, Text, type TableColumn } from '@ds'
+import { Alert, Badge, Button, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet, apiPost } from '../api.ts'
 import type { TransferOffer, TransferOfferStatus } from './types.ts'
 
@@ -39,7 +39,7 @@ export function MyTransferOffersPage() {
   }
 
   const columns: TableColumn<TransferOffer>[] = [
-    { key: 'licenseKey', header: 'License Key', render: (o) => <span className="font-mono">{o.licenseKey}</span> },
+    { key: 'licenseKey', header: 'License Key', render: (o) => <CopyableValue value={o.licenseKey} label="Copy license key" /> },
     { key: 'fromOwnerEmail', header: 'From', render: (o) => o.fromOwnerEmail || '— unassigned —' },
     { key: 'note', header: 'Note', wrap: true, render: (o) => o.note || '—' },
     { key: 'status', header: 'Status', render: (o) => <Badge tone={statusTone[o.status]}>{o.status}</Badge> },

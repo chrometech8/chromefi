@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Alert, Badge, Card, Spinner, Table, Text, type TableColumn } from '@ds'
+import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from './api.ts'
 import { memberLicenseStatus, type License } from './licenses/types.ts'
 
 const columns: TableColumn<License>[] = [
   { key: 'deviceId', header: 'Device MAC', render: (l) => <span className="font-mono">{l.deviceId}</span> },
-  { key: 'licenseKey', header: 'License Key', render: (l) => <span className="font-mono">{l.licenseKey}</span> },
+  { key: 'licenseKey', header: 'License Key', render: (l) => <CopyableValue value={l.licenseKey} label="Copy license key" /> },
   {
     key: 'status',
     header: 'Status',

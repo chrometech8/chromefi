@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Card, Spinner, Table, Text, type TableColumn } from '@ds'
+import { Alert, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from '../api.ts'
 import type { LicenseTransferLog } from './types.ts'
 
@@ -17,7 +17,7 @@ export function LicenseTransferLogsPage() {
   }, [])
 
   const columns: TableColumn<LicenseTransferLog>[] = [
-    { key: 'licenseKey', header: 'License Key', render: (log) => <span className="font-mono">{log.licenseKey}</span> },
+    { key: 'licenseKey', header: 'License Key', render: (log) => <CopyableValue value={log.licenseKey} label="Copy license key" /> },
     { key: 'fromOwnerEmail', header: 'From', render: (log) => log.fromOwnerEmail || '— unassigned —' },
     { key: 'toOwnerEmail', header: 'To', render: (log) => log.toOwnerEmail || '— unassigned —' },
     { key: 'performedByEmail', header: 'Performed By', render: (log) => log.performedByEmail || '—' },
