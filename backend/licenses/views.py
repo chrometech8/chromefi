@@ -72,7 +72,15 @@ class LicenseListCreateView(APIView):
     permission_classes = (IsAdmin,)
 
     def get(self, request):
-        return Response([serialize_license(lic) for lic in License.objects.select_related("owner").all()])
+        licenses = License.objects.select_related("owner").all()
+        query = request.query_params.get("q", "").strip()
+        if query:
+            licenses = licenses.filter(
+                Q(license_key__icontains=query)
+                | Q(device_id__icontains=query)
+                | Q(owner__email__icontains=query)
+            )
+        return Response([serialize_license(lic) for lic in licenses])
 
     def post(self, request):
         body = LicenseGenerateSerializer(data=request.data)
@@ -92,9 +100,13 @@ class MyLicensesView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        return Response(
-            [serialize_license(lic) for lic in License.objects.filter(owner=request.user)]
-        )
+        licenses = License.objects.filter(owner=request.user)
+        query = request.query_params.get("q", "").strip()
+        if query:
+            licenses = licenses.filter(
+                Q(license_key__icontains=query) | Q(device_id__icontains=query)
+            )
+        return Response([serialize_license(lic) for lic in licenses])
 
 
 class LicenseDetailView(APIView):
