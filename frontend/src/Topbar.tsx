@@ -2,12 +2,16 @@ import { Avatar, Badge, type BadgeTone } from '@ds'
 import { BrandMark } from './Brand.tsx'
 import { GlobalSearch } from './GlobalSearch.tsx'
 import type { ViewKey } from './navItems.tsx'
-import type { Role, SessionUser } from './useAuthSession.ts'
+import type { SessionUser } from './useAuthSession.ts'
 
-const roleBadges = {
-  admin: { label: 'Admin', tone: 'accent' },
-  member: { label: 'Member', tone: 'neutral' },
-} satisfies Record<Role, { label: string; tone: BadgeTone }>
+/** A member account reads as "Regular Account" until it's promoted to
+ * distributor (see payments.pricing's own reasoning) -- "Member" was the
+ * account ROLE (vs. admin), not this account-type concept, so this is
+ * its own lookup rather than reusing roleBadges keyed by Role. */
+function accountBadge(user: SessionUser): { label: string; tone: BadgeTone } {
+  if (user.role === 'admin') return { label: 'Admin', tone: 'accent' }
+  return user.isDistributor ? { label: 'Distributor Account', tone: 'success' } : { label: 'Regular Account', tone: 'neutral' }
+}
 
 export type TopbarProps = {
   user: SessionUser
@@ -18,7 +22,7 @@ export type TopbarProps = {
 }
 
 export function Topbar({ user, onMenuToggle, onNavigate, signingOut, onSignOut }: TopbarProps) {
-  const badge = roleBadges[user.role]
+  const badge = accountBadge(user)
   const displayName = user.name || user.email
 
   return (
