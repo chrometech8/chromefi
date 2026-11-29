@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Badge, Card, Text } from '@ds'
+import { useEffect, useState } from 'react'
+import { Alert, Badge, Button, Card, Table, Text, TextField, type TableColumn } from '@ds'
+import { apiDelete, apiGet, apiPost } from './api.ts'
 import {
   ACCENT_VARIANTS,
   getStoredAccentVariant,
@@ -11,6 +12,8 @@ import {
   type ThemePreference,
 } from './theme.ts'
 import type { SessionUser } from './useAuthSession.ts'
+
+type AlertRecipient = { id: number; email: string }
 
 const colorModeLabels: Record<ThemePreference, string> = {
   light: 'Light',
@@ -166,6 +169,93 @@ function AppearanceCard() {
   )
 }
 
+function AlertRecipientsCard() {
+  const [recipients, setRecipients] = useState<AlertRecipient[] | undefined>()
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState<string>()
+  const [submitting, setSubmitting] = useState(false)
+  const [busyId, setBusyId] = useState<number | null>(null)
+
+  function load() {
+    apiGet('/alerts/recipients/')
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        setRecipients((await response.json()) as AlertRecipient[])
+      })
+      .catch(() => {})
+  }
+
+  useEffect(load, [])
+
+  async function handleAdd() {
+    setSubmitting(true)
+    setError(undefined)
+    const response = await apiPost('/alerts/recipients/', { email }).catch(() => null)
+    setSubmitting(false)
+    if (!response) {
+      setError('Could not reach the server.')
+      return
+    }
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null)
+      const detail = typeof body === 'object' && body !== null && 'detail' in body ? String(body.detail) : undefined
+      setError(detail ?? 'Check the email and try again.')
+      return
+    }
+    setEmail('')
+    load()
+  }
+
+  async function handleRemove(recipient: AlertRecipient) {
+    setBusyId(recipient.id)
+    const response = await apiDelete(`/alerts/recipients/${recipient.id}/`).catch(() => null)
+    setBusyId(null)
+    if (response?.ok) load()
+  }
+
+  const columns: TableColumn<AlertRecipient>[] = [
+    { key: 'email', header: 'Email' },
+    {
+      key: 'actions',
+      header: 'Actions',
+      srOnly: true,
+      render: (r) => (
+        <div className="flex justify-end">
+          <Button variant="danger" size="sm" loading={busyId === r.id} onPress={() => void handleRemove(r)}>
+            Remove
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <Card padding="lg">
+      <div className="flex flex-col gap-4">
+        <div>
+          <Text variant="title">Alert Recipients</Text>
+          <Text variant="caption" muted>
+            Every email here gets notified for system activity -- licenses generated/transferred/status changes,
+            members invited/role changes/blocked, and firmware published.
+          </Text>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[16rem] flex-1">
+            <TextField label="Email" kind="email" value={email} onChange={setEmail} />
+          </div>
+          <Button onPress={() => void handleAdd()} loading={submitting} disabled={!email}>
+            Add
+          </Button>
+        </div>
+        {error && <Alert tone="danger">{error}</Alert>}
+        {recipients && (
+          <Table columns={columns} rows={recipients} getRowKey={(r) => String(r.id)} emptyMessage="No alert recipients yet." />
+        )}
+      </div>
+    </Card>
+  )
+}
+
 export type SettingsPageProps = {
   user: SessionUser
 }
@@ -200,6 +290,7 @@ export function SettingsPage({ user }: SettingsPageProps) {
         </div>
       </Card>
       <AppearanceCard />
+      {user.role === 'admin' && <AlertRecipientsCard />}
     </div>
   )
 }

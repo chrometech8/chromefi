@@ -64,6 +64,8 @@ INSTALLED_APPS = [
     "accounts",
     "licenses",
     "downloads",
+    "activity_log",
+    "alerts",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

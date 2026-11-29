@@ -16,6 +16,8 @@ from accounts.mailer import (
 from accounts.models import Role, User
 from accounts.password_reset import build_reset_url, resolve_user_from_reset_link
 from accounts.permissions import IsAdmin
+from activity_log.models import ActivityVerb
+from activity_log.services import log_activity
 from accounts.serializers import (
     LoginSerializer,
     MemberRoleUpdateSerializer,
@@ -191,6 +193,14 @@ class MemberListCreateView(APIView):
             send_set_password_invite_email(
                 recipient_email=user.email, full_name=user.name, reset_url=build_reset_url(user)
             )
+            log_activity(actor=request.user, verb=ActivityVerb.MEMBER_INVITED, target_label=user.email)
+        else:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.MEMBER_ROLE_CHANGED,
+                target_label=user.email,
+                detail=f"Role set to {user.role}",
+            )
         return Response(
             serialize_member(user), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
         )
@@ -268,6 +278,12 @@ class MemberDetailView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.MEMBER_ROLE_CHANGED,
+            target_label=target.email,
+            detail=f"Role set to {target.role}",
+        )
         return Response(serialize_member(target))
 
 
@@ -297,4 +313,9 @@ class MemberStatusView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.MEMBER_BLOCKED if not target.is_active else ActivityVerb.MEMBER_UNBLOCKED,
+            target_label=target.email,
+        )
         return Response(serialize_member(target))

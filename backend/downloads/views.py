@@ -6,6 +6,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsAdmin
+from activity_log.models import ActivityVerb
+from activity_log.services import log_activity
 from downloads.models import FirmwareImage
 from downloads.permissions import HasFirmwareIngestToken
 from downloads.serializers import (
@@ -44,6 +46,11 @@ class FirmwareImageListCreateView(APIView):
             )
         except ValidationError as exc:
             return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.FIRMWARE_PUBLISHED,
+            target_label=f"{image.get_device_model_display()} v{image.version}",
+        )
         return Response(serialize_firmware_image(image, request), status=status.HTTP_201_CREATED)
 
 
@@ -95,6 +102,12 @@ class FirmwareIngestView(APIView):
             )
         except ValidationError as exc:
             return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        log_activity(
+            actor=None,  # CI pipeline, not a signed-in admin session
+            verb=ActivityVerb.FIRMWARE_PUBLISHED,
+            target_label=f"{image.get_device_model_display()} v{image.version}",
+            detail="Published by chromefi-firmware CI",
+        )
         return Response(serialize_firmware_image(image, request), status=status.HTTP_201_CREATED)
 
 

@@ -39,6 +39,7 @@ urlpatterns = [
     path("api/accounts/search/", UserSearchView.as_view()),
     path("api/licenses/", include("licenses.urls")),
     path("api/downloads/", include("downloads.urls")),
+    path("api/alerts/", include("alerts.urls")),
 ]
 
 # Local-disk media (dev's STORAGE_BACKEND, see config.settings) needs

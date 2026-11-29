@@ -7,6 +7,8 @@ from rest_framework.views import APIView
 
 from accounts.models import Role, User
 from accounts.permissions import IsAdmin
+from activity_log.models import ActivityVerb
+from activity_log.services import log_activity
 from licenses.models import (
     License,
     LicenseOffer,
@@ -86,6 +88,11 @@ class LicenseListCreateView(APIView):
         body = LicenseGenerateSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         created = generate_licenses(count=body.validated_data["count"])
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.LICENSE_GENERATED,
+            target_label=f"{len(created)} license key(s)",
+        )
         return Response(
             [serialize_license(lic) for lic in created], status=status.HTTP_201_CREATED
         )
@@ -120,7 +127,16 @@ class LicenseDetailView(APIView):
 
         body = LicenseStatusUpdateSerializer(data=request.data)
         body.is_valid(raise_exception=True)
-        set_license_status(license_obj=license_obj, status=body.validated_data["status"])
+        old_status = license_obj.status
+        new_status = body.validated_data["status"]
+        set_license_status(license_obj=license_obj, status=new_status)
+        if new_status != old_status:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.LICENSE_STATUS_CHANGED,
+                target_label=license_obj.license_key,
+                detail=f"{old_status} -> {new_status}",
+            )
         return Response(serialize_license(license_obj))
 
     def delete(self, request, pk):
@@ -215,6 +231,13 @@ class AcceptTransferOfferView(APIView):
             )
         except LicenseNotTransferable as exc:
             return _not_transferable_response(exc)
+        from_label = offer.from_owner.email if offer.from_owner else "Unassigned"
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.LICENSE_TRANSFERRED,
+            target_label=offer.license.license_key,
+            detail=f"{from_label} -> {offer.to_user.email}",
+        )
         return Response(serialize_transfer_offer(offer))
 
 
@@ -255,7 +278,15 @@ class LicenseRevokeDeviceView(APIView):
         if not _owns_or_admin(request, license_obj):
             return Response(status=status.HTTP_404_NOT_FOUND)
 
+        old_device_id = license_obj.device_id
         release_license_device(license_obj=license_obj)
+        if old_device_id:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.LICENSE_DEVICE_RELEASED,
+                target_label=license_obj.license_key,
+                detail=f"Device {old_device_id} released",
+            )
         return Response(serialize_license(license_obj))
 
 
@@ -377,6 +408,12 @@ class LicenseActivateView(APIView):
                 {"valid": False, "reason": "device_already_licensed"},
                 status=status.HTTP_409_CONFLICT,
             )
+        log_activity(
+            actor=None,  # the router itself, not a signed-in admin session
+            verb=ActivityVerb.LICENSE_ACTIVATED,
+            target_label=license_obj.license_key,
+            detail=f"Activated by {body.validated_data['email']}",
+        )
         return Response(
             {
                 "valid": True,

@@ -225,6 +225,35 @@ def send_password_reset_email(
     )
 
 
+def send_system_activity_alert_email(
+    *, recipient_email: str, verb_label: str, target_label: str, detail: str,
+    actor_label: str, created_at_label: str,
+) -> bool:
+    """One email per activity_log.models.ActivityEntry, to every configured
+    alerts.models.AlertRecipient -- see alerts.services.send_alert_for_activity,
+    the only caller. Generic by design (same reasoning as Nexus's own
+    alerts/activity.txt/.html): with a handful of alertable verbs today and
+    more likely later, a bespoke template per kind isn't maintainable, so
+    every one of them renders through this same shared event-email shape
+    the rest of this module already uses for signup/invite/reset mail."""
+    return _send_event_email(
+        category="system_activity",
+        level="info",
+        recipient_email=recipient_email,
+        subject=f"[ChromeFi Manager] {verb_label}: {target_label}",
+        preheader=f"{verb_label}: {target_label}",
+        event_label="System Activity",
+        title=verb_label,
+        subtitle=target_label,
+        summary_lines=[detail] if detail else [],
+        detail_rows=[
+            {"label": "Performed By", "value": actor_label},
+            {"label": "When", "value": created_at_label},
+        ],
+        footer_text="You're receiving this because you're a configured alert recipient in Settings.",
+    )
+
+
 def send_set_password_invite_email(*, recipient_email: str, full_name: str, reset_url: str) -> bool:
     """Sent when an admin creates/invites an account directly (Members page
     or the `grant_role` command) rather than the person signing themselves
