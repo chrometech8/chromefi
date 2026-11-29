@@ -418,7 +418,7 @@ jobs:
           EMAIL_HOST_PASSWORD: ${{ secrets.EMAIL_HOST_PASSWORD }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FIRMWARE_CI_INGEST_TOKEN: ${{ secrets.FIRMWARE_CI_INGEST_TOKEN }}
-          PUBLIC_DOMAIN: chromefi.chrome-technology.com
+          PUBLIC_DOMAIN: manager.chrome-technology.com
         run: |
           cat > "${RUNNER_TEMP}/env.staging" <<EOF
           DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}

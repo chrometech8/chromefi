@@ -6,7 +6,7 @@
 #
 # Public traffic reaches this instance only via the cloudflared service
 # below: an outbound-only Cloudflare Tunnel connection, routed in the
-# Cloudflare dashboard to chromefi.chrome-technology.com (DNS record type
+# Cloudflare dashboard to manager.chrome-technology.com (DNS record type
 # "Tunnel", proxied) -> https://frontend:443 inside this compose network.
 # No inbound security group rule, EIP, or ALB is needed for this to work.
 # Frontend/backend also still publish 8010/3100 on the host directly, for
@@ -50,7 +50,7 @@ services:
 
   # Outbound-only connection to Cloudflare's edge -- no inbound port, no
   # public IP, no security group change needed. The public hostname ->
-  # service route (chromefi.chrome-technology.com -> https://frontend:443)
+  # service route (manager.chrome-technology.com -> https://frontend:443)
   # is configured in the Cloudflare Zero Trust dashboard against this
   # tunnel, not here; this just authenticates and keeps the tunnel open.
   cloudflared:
