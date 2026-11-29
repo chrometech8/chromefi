@@ -26,8 +26,21 @@ import { useAuthRoute } from './useAuthRoute.ts'
 import { useAuthSession } from './useAuthSession.ts'
 import { useViewRoute } from './useViewRoute.ts'
 
-const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['members', 'images-comfast-ew71', 'images-esp32', 'machines-active', 'machines-trial'])
-const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71', 'downloads-esp32', 'machines', 'purchase-license'])
+const ADMIN_ONLY_VIEWS = new Set<ViewKey>([
+  'members',
+  'images-comfast-ew71',
+  'images-esp32',
+  'images-flasher',
+  'machines-active',
+  'machines-trial',
+])
+const MEMBER_ONLY_VIEWS = new Set<ViewKey>([
+  'downloads-comfast-ew71',
+  'downloads-esp32',
+  'downloads-flasher',
+  'machines',
+  'purchase-license',
+])
 
 function App() {
   const { session, refetch } = useAuthSession()
@@ -111,6 +124,8 @@ function App() {
         'downloads-comfast-ew71',
         'images-esp32',
         'downloads-esp32',
+        'images-flasher',
+        'downloads-flasher',
       ]
       // A member account can't navigate to an admin-only view through the
       // sidebar (it's hidden there too), but nothing stops them from typing
@@ -143,6 +158,8 @@ function App() {
         'downloads-comfast-ew71': <DownloadsPage deviceModel="comfast_ew71" />,
         'images-esp32': <ImagesPage deviceModel="esp32" />,
         'downloads-esp32': <DownloadsPage deviceModel="esp32" />,
+        'images-flasher': <ImagesPage deviceModel="flasher" />,
+        'downloads-flasher': <DownloadsPage deviceModel="flasher" />,
       }
 
       return (

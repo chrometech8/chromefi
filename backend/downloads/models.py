@@ -7,8 +7,12 @@ from django.db import models
 # model means adding a choice here (plus one nav entry/page prop on the
 # frontend), not a whole separate admin-managed "device models" table --
 # right-sized for "we only have one model today, but will add more."
-# 64MB -- generous for a sysupgrade .bin, enough to catch a mistaken upload.
-MAX_FIRMWARE_SIZE_BYTES = 64 * 1024 * 1024
+# 200MB -- a sysupgrade .bin or ESP32 zip needs nowhere near this, but the
+# Flasher desktop app's own zipped PyInstaller build (a bundled Python
+# runtime + customtkinter + Pillow + esptool.exe + its seed firmware/)
+# already runs ~75MB uncompressed, so the old 64MB cap would reject it
+# outright.
+MAX_FIRMWARE_SIZE_BYTES = 200 * 1024 * 1024
 
 
 class DeviceModel(models.TextChoices):
@@ -18,6 +22,12 @@ class DeviceModel(models.TextChoices):
     # app's manifest.json) -- bundled into one .zip so both fit the same
     # single-FileField model instead of needing a separate data shape.
     ESP32 = "esp32", "ESP32 Coinslot"
+    # The ChromeFi Flasher desktop app itself (chromefi-firmware's own
+    # flasher/ -- same repo, same release-workflow pattern as esp32/
+    # openwrt), zipped. Not firmware at all, but reuses this exact same
+    # model/upload/ingest/Downloads-page machinery rather than building a
+    # second one for what's still "a build artifact a customer downloads."
+    FLASHER = "flasher", "ChromeFi Flasher"
 
 
 def validate_firmware_size(file) -> None:

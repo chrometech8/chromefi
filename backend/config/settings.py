@@ -210,11 +210,11 @@ STORAGE_BACKEND = env.str("STORAGE_BACKEND", default="local")
 FIRMWARE_CI_INGEST_TOKEN = env.str("FIRMWARE_CI_INGEST_TOKEN", default="")
 
 # Django's own defaults (2.5MB for both) reject a firmware upload long
-# before downloads.models.MAX_FIRMWARE_SIZE_BYTES (64MB) ever gets a
+# before downloads.models.MAX_FIRMWARE_SIZE_BYTES (200MB) ever gets a
 # chance to -- matches nginx.conf's client_max_body_size, with the same
-# bit of headroom over the 64MB hard limit for multipart overhead.
-DATA_UPLOAD_MAX_MEMORY_SIZE = 70 * 1024 * 1024
-FILE_UPLOAD_MAX_MEMORY_SIZE = 70 * 1024 * 1024
+# bit of headroom over the 200MB hard limit for multipart overhead.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 210 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 210 * 1024 * 1024
 
 if STORAGE_BACKEND == "s3":
     STORAGES = {
