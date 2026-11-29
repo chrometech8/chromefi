@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Badge, Button, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../api.ts'
 import { TransferPanel } from './TransferPanel.tsx'
-import { LICENSE_STATUSES, type License, type LicenseStatus } from './types.ts'
+import { formatDateTimePHT, LICENSE_STATUSES, type License, type LicenseStatus } from './types.ts'
 
 const statusTone: Record<LicenseStatus, 'neutral' | 'accent' | 'success' | 'danger' | 'warning'> = {
   active: 'success',
@@ -72,7 +72,7 @@ export function LicensesPage() {
     },
     { key: 'deviceId', header: 'Device ID', render: (l) => <span className="font-mono">{l.deviceId || '—'}</span> },
     { key: 'licenseKey', header: 'License Key', render: (l) => <CopyableValue value={l.licenseKey} label="Copy license key" /> },
-    { key: 'issuedAt', header: 'Generated', render: (l) => new Date(l.issuedAt).toLocaleDateString() },
+    { key: 'issuedAt', header: 'Generated', render: (l) => formatDateTimePHT(l.issuedAt) },
     {
       key: 'status',
       header: 'Status',

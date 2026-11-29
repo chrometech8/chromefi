@@ -43,7 +43,13 @@ class ActivityEntry(models.Model):
     # edited or deleted later and this is a historical record of what it
     # was called at the time.
     target_label = models.CharField(max_length=255)
-    detail = models.CharField(max_length=255, blank=True)
+    # TextField (not a short CharField) so this can hold a newline-joined
+    # list -- e.g. every license key from one "Generate" call -- not just
+    # a one-line note like "Role set to admin". alerts.services.
+    # send_alert_for_activity splits this on newlines into one summary
+    # bullet per line; a single-line detail (the common case) still works
+    # unchanged since splitting a one-line string just yields that line.
+    detail = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

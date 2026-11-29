@@ -17,6 +17,23 @@ export type License = {
   notes: string
 }
 
+/** Date+time in Philippine time regardless of the viewer's own system
+ * timezone -- matches the PHT timestamp style the backend's own alert
+ * emails already use (alerts.services.format_alert_timestamp), since
+ * this app's actual audience reads these as PHT either way. */
+export function formatDateTimePHT(iso: string): string {
+  const formatted = new Date(iso).toLocaleString('en-PH', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+  return `${formatted} PHT`
+}
+
 export type LicenseOffer = {
   id: number
   name: string

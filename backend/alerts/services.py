@@ -69,13 +69,18 @@ def send_alert_for_activity(entry: ActivityEntry) -> None:
     actor_label = entry.actor.email if entry.actor_id else "System"
     verb_label = ActivityVerb(entry.verb).label
     created_at_label = format_alert_timestamp(entry.created_at)
+    # One summary bullet per line -- a single-line detail (the common case,
+    # e.g. "Role set to admin") still renders as exactly one line; a
+    # newline-joined list (e.g. every key from one License Keys "Generate"
+    # call) renders as one bullet per key instead of a single squished line.
+    detail_lines = [line for line in entry.detail.splitlines() if line.strip()]
 
     for recipient_email in recipients:
         send_system_activity_alert_email(
             recipient_email=recipient_email,
             verb_label=verb_label,
             target_label=entry.target_label,
-            detail=entry.detail,
+            detail_lines=detail_lines,
             actor_label=actor_label,
             created_at_label=created_at_label,
         )

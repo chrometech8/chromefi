@@ -107,6 +107,7 @@ class LicenseListCreateView(APIView):
             actor=request.user,
             verb=ActivityVerb.LICENSE_GENERATED,
             target_label=f"{len(created)} license key(s)",
+            detail="\n".join(lic.license_key for lic in created),
         )
         return Response(
             [serialize_license(lic) for lic in created], status=status.HTTP_201_CREATED

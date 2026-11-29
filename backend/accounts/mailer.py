@@ -20,6 +20,11 @@ def _brand_context() -> dict:
     return {
         "brand_name": "Chrome Technology",
         "support_email": "info@chrome-technology.com",
+        # The app's own favicon -- already deployed, publicly reachable
+        # (no auth, unlike S3 attachment URLs), and stable across builds
+        # (served verbatim from frontend/public/, not Vite's
+        # content-hashed src/assets/ bundle output).
+        "logo_url": "https://manager.chrome-technology.com/favicon-512.png",
     }
 
 
@@ -256,7 +261,7 @@ def send_password_reset_email(
 
 
 def send_system_activity_alert_email(
-    *, recipient_email: str, verb_label: str, target_label: str, detail: str,
+    *, recipient_email: str, verb_label: str, target_label: str, detail_lines: list[str],
     actor_label: str, created_at_label: str,
 ) -> bool:
     """One email per activity_log.models.ActivityEntry, to every configured
@@ -275,7 +280,7 @@ def send_system_activity_alert_email(
         event_label="System Activity",
         title=verb_label,
         subtitle=target_label,
-        summary_lines=[detail] if detail else [],
+        summary_lines=detail_lines,
         detail_rows=[
             {"label": "Performed By", "value": actor_label},
             {"label": "When", "value": created_at_label},
