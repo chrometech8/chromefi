@@ -56,6 +56,18 @@ EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
 EMAIL_FAIL_SILENTLY = env.bool("EMAIL_FAIL_SILENTLY", default=False)
 DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="info@chrome-technology.com")
 
+# Xendit (license purchases, Purchase License page) -- same account/
+# provider ChromeTAB's own portal already uses in production
+# (portal/backend/config/settings.py), same two env var names so the
+# existing Xendit dashboard webhook configuration and secret key can be
+# reused as-is rather than provisioning a second Xendit account.
+# XENDIT_SECRET_KEY has no default (no sane one exists); the Purchase
+# License checkout endpoint refuses outright until it's set
+# (payments.xendit.xendit_enabled).
+XENDIT_API_BASE_URL = env.str("XENDIT_API_BASE_URL", default="https://api.xendit.co")
+XENDIT_SECRET_KEY = env.str("XENDIT_SECRET_KEY", default="")
+XENDIT_CALLBACK_TOKEN = env.str("XENDIT_CALLBACK_TOKEN", default="")
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -70,6 +82,7 @@ INSTALLED_APPS = [
     "downloads",
     "activity_log",
     "alerts",
+    "payments",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

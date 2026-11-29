@@ -3,7 +3,7 @@ import { API_BASE } from './api.ts'
 
 export type Role = 'admin' | 'member'
 
-export type SessionUser = { email: string; name: string; role: Role }
+export type SessionUser = { email: string; name: string; role: Role; isDistributor: boolean }
 
 export type AuthSession =
   | { status: 'loading' }
@@ -22,7 +22,7 @@ function parseUser(value: unknown): SessionUser {
     typeof value.name === 'string' &&
     (value.role === 'admin' || value.role === 'member')
   ) {
-    return { email: value.email, name: value.name, role: value.role }
+    return { email: value.email, name: value.name, role: value.role, isDistributor: value.isDistributor === true }
   }
   throw new Error('Session response has an unexpected user shape')
 }

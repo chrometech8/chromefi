@@ -311,3 +311,33 @@ def send_set_password_invite_email(*, recipient_email: str, full_name: str, rese
         action_label="Set Password",
         action_url=reset_url,
     )
+
+
+def send_license_purchase_email(
+    *, recipient_email: str, full_name: str, tier_label: str, quantity: int,
+    total_php, license_keys: list[str],
+) -> bool:
+    """Sent once payments.services.mark_purchase_paid confirms a Xendit
+    payment and issues the actual License rows -- the one place a buyer
+    learns their new keys without having to go find them in Licensing."""
+    return _send_event_email(
+        category="license_purchase",
+        level="success",
+        recipient_email=recipient_email,
+        subject=f"Your {tier_label} License Purchase Is Confirmed",
+        preheader=f"{quantity} license key(s) issued.",
+        event_label="Purchase Confirmed",
+        title="Payment received",
+        subtitle=f"{tier_label} license x{quantity} -- ₱{total_php}",
+        greeting_name=full_name,
+        summary_lines=license_keys,
+        detail_rows=[
+            {"label": "Tier", "value": tier_label},
+            {"label": "Quantity", "value": str(quantity)},
+            {"label": "Total Paid", "value": f"₱{total_php}"},
+        ],
+        notice_label="Next Step",
+        notice_text="Find these under Licensing > My Licenses any time, or activate one directly on "
+        "your router's System page.",
+        footer_text="Thanks for your purchase -- questions about your order? Just reply to this email.",
+    )

@@ -46,7 +46,7 @@ REMEMBERED_SESSION_AGE_SECONDS = 60 * 60 * 24 * 30
 
 
 def serialize_user(user: User) -> dict:
-    return {"email": user.email, "name": user.name, "role": user.role}
+    return {"email": user.email, "name": user.name, "role": user.role, "isDistributor": user.is_distributor}
 
 
 class SessionView(APIView):

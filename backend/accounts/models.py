@@ -36,6 +36,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     role = models.CharField(max_length=32, choices=Role, default=Role.MEMBER)
     is_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    # Set once, automatically, the moment this account's first Distributor
+    # tier purchase is paid (see payments.services.mark_purchase_paid) --
+    # never unset. From then on every Distributor-tier purchase this
+    # account makes gets the discounted repeat unit price instead of the
+    # one-time bundle price, regardless of quantity.
+    is_distributor = models.BooleanField(default=False)
 
     objects = UserManager()
 
@@ -66,6 +72,7 @@ class SentEmail(models.Model):
         ("password_reset", "Password reset"),
         ("set_password_invite", "Set password (invite)"),
         ("system_activity", "System activity alert"),
+        ("license_purchase", "License purchase confirmation"),
     )
     STATUS_CHOICES = (("sent", "Sent"), ("failed", "Failed"))
 

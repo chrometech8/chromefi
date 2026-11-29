@@ -9,6 +9,7 @@ import { DashboardPage } from './DashboardPage.tsx'
 import { DownloadsPage } from './downloads/DownloadsPage.tsx'
 import { ImagesPage } from './downloads/ImagesPage.tsx'
 import { LicenseOffersPage } from './licenses/LicenseOffersPage.tsx'
+import { PurchaseLicensePage } from './payments/PurchaseLicensePage.tsx'
 import { LicenseTransferLogsPage } from './licenses/LicenseTransferLogsPage.tsx'
 import { LicensesPage } from './licenses/LicensesPage.tsx'
 import { MyLicensesPage } from './licenses/MyLicensesPage.tsx'
@@ -26,7 +27,7 @@ import { useAuthSession } from './useAuthSession.ts'
 import { useViewRoute } from './useViewRoute.ts'
 
 const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['members', 'images-comfast-ew71', 'images-esp32', 'machines-active', 'machines-trial'])
-const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71', 'downloads-esp32', 'machines'])
+const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71', 'downloads-esp32', 'machines', 'purchase-license'])
 
 function App() {
   const { session, refetch } = useAuthSession()
@@ -100,6 +101,7 @@ function App() {
         'licenses',
         'license-transfer-logs',
         'license-offers',
+        'purchase-license',
         'machines',
         'machines-active',
         'machines-trial',
@@ -131,6 +133,7 @@ function App() {
         // license-transfer offers awaiting their Accept/Decline
         // (LicenseTransferOffer -- an unrelated model, see MyTransferOffersPage).
         'license-offers': isAdmin ? <LicenseOffersPage /> : <MyTransferOffersPage />,
+        'purchase-license': <PurchaseLicensePage user={session.user} />,
         machines: <MachinesPage />,
         'machines-active': <MachinesActivePage />,
         'machines-trial': <MachinesTrialPage />,

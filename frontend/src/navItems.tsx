@@ -5,6 +5,7 @@ export type ViewKey =
   | 'licenses'
   | 'license-transfer-logs'
   | 'license-offers'
+  | 'purchase-license'
   | 'machines'
   | 'machines-active'
   | 'machines-trial'
@@ -111,6 +112,21 @@ export const navItems: NavItem[] = [
               strokeLinejoin="round"
               strokeWidth={1.75}
               d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.76.872 2.639.33a18.735 18.735 0 005.733-5.733c.542-.879.369-1.94-.33-2.639L12.11 3.66A2.25 2.25 0 0010.52 3H9.568zM7.5 7.5h.008v.008H7.5V7.5z"
+            />
+          </svg>
+        ),
+      },
+      {
+        key: 'purchase-license',
+        label: 'Purchase License',
+        memberOnly: true,
+        icon: (
+          <svg {...iconProps}>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.75}
+              d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 1.994-4.705 2.602-7.189a1.125 1.125 0 00-1.09-1.391H5.25M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z"
             />
           </svg>
         ),

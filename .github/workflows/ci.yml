@@ -400,12 +400,16 @@ jobs:
           EMAIL_HOST_PASSWORD: ${{ secrets.EMAIL_HOST_PASSWORD }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FIRMWARE_CI_INGEST_TOKEN: ${{ secrets.FIRMWARE_CI_INGEST_TOKEN }}
+          XENDIT_SECRET_KEY: ${{ secrets.XENDIT_SECRET_KEY }}
+          XENDIT_CALLBACK_TOKEN: ${{ secrets.XENDIT_CALLBACK_TOKEN }}
         run: |
           [[ -n "${DJANGO_SECRET_KEY}" ]] || { echo "Missing secret: DJANGO_SECRET_KEY"; exit 1; }
           [[ -n "${DATABASE_PASSWORD}" ]] || { echo "Missing secret: DATABASE_PASSWORD"; exit 1; }
           [[ -n "${EMAIL_HOST_PASSWORD}" ]] || { echo "Missing secret: EMAIL_HOST_PASSWORD"; exit 1; }
           [[ -n "${CLOUDFLARE_TUNNEL_TOKEN}" ]] || { echo "Missing secret: CLOUDFLARE_TUNNEL_TOKEN"; exit 1; }
           [[ -n "${FIRMWARE_CI_INGEST_TOKEN}" ]] || { echo "Missing secret: FIRMWARE_CI_INGEST_TOKEN"; exit 1; }
+          [[ -n "${XENDIT_SECRET_KEY}" ]] || { echo "Missing secret: XENDIT_SECRET_KEY"; exit 1; }
+          [[ -n "${XENDIT_CALLBACK_TOKEN}" ]] || { echo "Missing secret: XENDIT_CALLBACK_TOKEN"; exit 1; }
 
       - name: Build .env.staging
         # Assembled entirely here, from repo secrets -- the instance never
@@ -418,6 +422,8 @@ jobs:
           EMAIL_HOST_PASSWORD: ${{ secrets.EMAIL_HOST_PASSWORD }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FIRMWARE_CI_INGEST_TOKEN: ${{ secrets.FIRMWARE_CI_INGEST_TOKEN }}
+          XENDIT_SECRET_KEY: ${{ secrets.XENDIT_SECRET_KEY }}
+          XENDIT_CALLBACK_TOKEN: ${{ secrets.XENDIT_CALLBACK_TOKEN }}
           PUBLIC_DOMAIN: manager.chrome-technology.com
         run: |
           cat > "${RUNNER_TEMP}/env.staging" <<EOF
@@ -448,6 +454,9 @@ jobs:
           CLOUDFLARE_TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
 
           FIRMWARE_CI_INGEST_TOKEN=${FIRMWARE_CI_INGEST_TOKEN}
+
+          XENDIT_SECRET_KEY=${XENDIT_SECRET_KEY}
+          XENDIT_CALLBACK_TOKEN=${XENDIT_CALLBACK_TOKEN}
           EOF
 
       # No retry loop needed here (unlike the old standalone

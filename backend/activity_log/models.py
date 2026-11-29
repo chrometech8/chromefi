@@ -15,6 +15,7 @@ class ActivityVerb(models.TextChoices):
     LICENSE_STATUS_CHANGED = "license_status_changed", "License status changed"
     LICENSE_DEVICE_RELEASED = "license_device_released", "License device released"
     LICENSE_TRANSFERRED = "license_transferred", "License transferred"
+    LICENSE_PURCHASED = "license_purchased", "License purchased"
     MEMBER_INVITED = "member_invited", "Member invited"
     MEMBER_ROLE_CHANGED = "member_role_changed", "Member role changed"
     MEMBER_BLOCKED = "member_blocked", "Member blocked"
