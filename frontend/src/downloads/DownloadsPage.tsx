@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from '../api.ts'
 import { DEVICE_MODEL_LABELS, formatFileSize, type DeviceModel, type FirmwareImage } from './types.ts'
+import { ReleaseNotesDetail } from './ReleaseNotesDetail.tsx'
 
 export function DownloadsPage({ deviceModel }: { deviceModel: DeviceModel }) {
   const [images, setImages] = useState<FirmwareImage[] | undefined>()
   const [error, setError] = useState<string>()
+  const [selectedImage, setSelectedImage] = useState<FirmwareImage>()
 
   useEffect(() => {
     apiGet(`/downloads/?device_model=${deviceModel}`)
@@ -18,7 +20,23 @@ export function DownloadsPage({ deviceModel }: { deviceModel: DeviceModel }) {
 
   const columns: TableColumn<FirmwareImage>[] = [
     { key: 'version', header: 'Version', render: (i) => i.version || '—' },
-    { key: 'notes', header: 'Notes', wrap: true, render: (i) => i.notes || '—' },
+    {
+      key: 'notes',
+      header: 'Release Notes',
+      wrap: true,
+      render: (i) =>
+        i.notes ? (
+          <button
+            type="button"
+            onClick={() => setSelectedImage(i)}
+            className="line-clamp-2 max-w-xs cursor-pointer border-none bg-transparent p-0 text-left text-sm text-accent hover:underline"
+          >
+            {i.notes}
+          </button>
+        ) : (
+          '—'
+        ),
+    },
     { key: 'fileSize', header: 'Size', render: (i) => formatFileSize(i.fileSize) },
     { key: 'uploadedAt', header: 'Published', render: (i) => new Date(i.uploadedAt).toLocaleDateString() },
     {
@@ -32,6 +50,10 @@ export function DownloadsPage({ deviceModel }: { deviceModel: DeviceModel }) {
       ),
     },
   ]
+
+  if (selectedImage) {
+    return <ReleaseNotesDetail image={selectedImage} onBack={() => setSelectedImage(undefined)} />
+  }
 
   return (
     <div className="flex flex-col gap-6">

@@ -32,11 +32,11 @@ def serialize_firmware_image(image: FirmwareImage, request) -> dict:
 class FirmwareImageUploadSerializer(serializers.Serializer):
     device_model = serializers.ChoiceField(choices=DeviceModel.choices)
     version = serializers.CharField(max_length=50, required=False, allow_blank=True)
-    notes = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    notes = serializers.CharField(max_length=20000, required=False, allow_blank=True)
     file = serializers.FileField()
 
 
 class FirmwareImagePatchSerializer(serializers.Serializer):
     is_active = serializers.BooleanField(required=False)
     version = serializers.CharField(max_length=50, required=False, allow_blank=True)
-    notes = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    notes = serializers.CharField(max_length=20000, required=False, allow_blank=True)

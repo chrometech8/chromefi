@@ -57,7 +57,9 @@ class FirmwareImage(models.Model):
     )
     original_filename = models.CharField(max_length=255, blank=True)
     file_size = models.PositiveBigIntegerField(default=0)
-    notes = models.CharField(max_length=255, blank=True)
+    # Release notes -- free-form, can run to several paragraphs, so a
+    # TextField rather than the short CharField this started as.
+    notes = models.TextField(blank=True)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )

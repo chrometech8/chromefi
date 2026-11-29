@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Card, Spinner, Table, Text, TextField, type TableColumn } from '@ds'
 import { apiDelete, apiGet, apiPatch, apiPostForm } from '../api.ts'
 import { DEVICE_MODEL_LABELS, formatFileSize, type DeviceModel, type FirmwareImage } from './types.ts'
+import { ReleaseNotesDetail } from './ReleaseNotesDetail.tsx'
 
 export function ImagesPage({ deviceModel }: { deviceModel: DeviceModel }) {
   const [images, setImages] = useState<FirmwareImage[] | undefined>()
@@ -10,6 +11,7 @@ export function ImagesPage({ deviceModel }: { deviceModel: DeviceModel }) {
   const [notes, setNotes] = useState('')
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string>()
+  const [selectedImage, setSelectedImage] = useState<FirmwareImage>()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   function load() {
@@ -70,6 +72,23 @@ export function ImagesPage({ deviceModel }: { deviceModel: DeviceModel }) {
   const columns: TableColumn<FirmwareImage>[] = [
     { key: 'version', header: 'Version', render: (i) => i.version || '—' },
     { key: 'originalFilename', header: 'File', render: (i) => <span className="font-mono text-sm">{i.originalFilename}</span> },
+    {
+      key: 'notes',
+      header: 'Release Notes',
+      wrap: true,
+      render: (i) =>
+        i.notes ? (
+          <button
+            type="button"
+            onClick={() => setSelectedImage(i)}
+            className="line-clamp-2 max-w-xs cursor-pointer border-none bg-transparent p-0 text-left text-sm text-accent hover:underline"
+          >
+            {i.notes}
+          </button>
+        ) : (
+          '—'
+        ),
+    },
     { key: 'fileSize', header: 'Size', render: (i) => formatFileSize(i.fileSize) },
     { key: 'uploadedByEmail', header: 'Uploaded By', render: (i) => i.uploadedByEmail || '—' },
     { key: 'uploadedAt', header: 'Uploaded', render: (i) => new Date(i.uploadedAt).toLocaleString() },
@@ -96,11 +115,16 @@ export function ImagesPage({ deviceModel }: { deviceModel: DeviceModel }) {
     },
   ]
 
+  if (selectedImage) {
+    return <ReleaseNotesDetail image={selectedImage} onBack={() => setSelectedImage(undefined)} />
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <Text variant="display">{DEVICE_MODEL_LABELS[deviceModel]}</Text>
       <Text variant="caption" muted>
-        Firmware images for this router model. Anything left "Active" shows up on every member's own Downloads page.
+        Firmware images for this router model. Anything left "Active" shows up on every member's own Downloads page. Only the
+        latest upload per device model is retained -- uploading a new one replaces the previous file.
       </Text>
 
       <Card padding="lg">
@@ -108,7 +132,7 @@ export function ImagesPage({ deviceModel }: { deviceModel: DeviceModel }) {
           <Text variant="title">Upload a new image</Text>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <TextField label="Version (optional)" value={version} onChange={setVersion} hint="e.g. 2026.11.28 or v1.2.0" />
-            <TextField label="Notes (optional)" value={notes} onChange={setNotes} />
+            <TextField label="Release notes (optional)" value={notes} onChange={setNotes} />
             <div className="flex flex-col gap-1">
               <label htmlFor="firmware-file" className="text-sm font-medium text-text-heading">
                 File (.bin)

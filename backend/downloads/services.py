@@ -25,7 +25,19 @@ def upload_firmware_image(
     image.file = file
     image.full_clean()
     image.save()
+    _retain_only_latest(device_model=device_model, keep=image)
     return image
+
+
+def _retain_only_latest(*, device_model: str, keep: FirmwareImage) -> None:
+    """Only one build per device model is ever worth keeping on disk/S3 --
+    older ones are superseded the moment a new one lands, whether from a
+    manual admin upload or the firmware CI's own ingest. Runs after the
+    new row is saved so `keep` (already the newest by uploaded_at) is
+    simply excluded, rather than re-deriving "latest" by querying again."""
+    older = FirmwareImage.objects.filter(device_model=device_model).exclude(pk=keep.pk)
+    for image in older:
+        delete_firmware_image(image=image)
 
 
 def set_firmware_image_fields(*, image: FirmwareImage, **fields) -> FirmwareImage:
