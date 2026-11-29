@@ -6,7 +6,11 @@ const STORAGE_KEY = 'chromefi-manager-theme'
 
 export function getStoredThemePreference(): ThemePreference {
   const stored = window.localStorage.getItem(STORAGE_KEY)
-  return (THEME_PREFERENCES as readonly string[]).includes(stored ?? '') ? (stored as ThemePreference) : 'system'
+  // Defaults to 'light' (not 'system') for a first-time visitor -- a
+  // predictable default regardless of the visitor's own OS/browser
+  // dark-mode setting, rather than inheriting it. 'system' and 'dark'
+  // stay available as explicit choices in Settings.
+  return (THEME_PREFERENCES as readonly string[]).includes(stored ?? '') ? (stored as ThemePreference) : 'light'
 }
 
 /** Applies a preference to the live document -- `system` means "no explicit choice",

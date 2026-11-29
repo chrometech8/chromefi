@@ -12,12 +12,18 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <title>ChromeFi Manager</title>
     <script>
-      // Applies a stored light/dark choice and accent color before first paint, so there's no
-      // flash of the wrong theme while main.tsx loads. Mirrors src/theme.ts's own logic -- kept
-      // inline and duplicated (not imported) because it has to run before any module script does.
+      // Applies a stored light/dark choice (or the 'light' default for a
+      // first-time visitor who hasn't chosen anything yet) and accent color
+      // before first paint, so there's no flash of the wrong theme while
+      // main.tsx loads. Mirrors src/theme.ts's own logic -- kept inline and
+      // duplicated (not imported) because it has to run before any module
+      // script does. Only an explicit 'system' choice leaves data-theme
+      // unset, deferring to the prefers-color-scheme media query in
+      // theme.css -- a first-time visitor gets 'light', not whatever their
+      // OS happens to be set to.
       try {
         var theme = window.localStorage.getItem('chromefi-manager-theme')
-        if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme)
+        if (theme !== 'system') document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light')
         var accent = window.localStorage.getItem('chromefi-manager-accent')
         if (accent && accent !== 'default') document.documentElement.setAttribute('data-accent', accent)
       } catch (e) {}
