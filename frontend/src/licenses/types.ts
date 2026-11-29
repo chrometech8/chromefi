@@ -39,6 +39,21 @@ export type LicenseTransferLog = {
 
 export type UserSearchResult = { id: number; email: string; name: string }
 
+/** One row per PisoWifi router that's ever reported a local trial start --
+ * system-wide, admin-only (see backend licenses.models.DeviceTrialRecord).
+ * licenseKey/licenseStatus are only set once that same MAC has since
+ * activated a real license. */
+export type DeviceTrialRecord = {
+  id: number
+  deviceMac: string
+  trialStartedAt: string
+  trialEndsAt: string
+  isExpired: boolean
+  firstSeenAt: string
+  licenseKey: string | null
+  licenseStatus: LicenseStatus | null
+}
+
 export type BadgeTone = 'neutral' | 'accent' | 'success' | 'danger' | 'warning'
 
 const RAW_STATUS_TONE: Record<LicenseStatus, BadgeTone> = {

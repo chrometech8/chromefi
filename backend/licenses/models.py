@@ -1,8 +1,15 @@
+import datetime
 import secrets
 import string
 
 from django.conf import settings
 from django.db import models
+
+# Must match TRIAL_DAYS in chromefi-firmware's own
+# openwrt/rootfs/etc/pisowifi/license.sh -- that's what actually enforces
+# the trial on-device; this is only used here to show admins when a
+# DeviceTrialRecord's trial is expected to end (or already has).
+TRIAL_DURATION = datetime.timedelta(days=3)
 
 
 class LicenseStatus(models.TextChoices):

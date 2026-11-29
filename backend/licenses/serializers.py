@@ -1,6 +1,9 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from licenses.models import (
+    TRIAL_DURATION,
+    DeviceTrialRecord,
     License,
     LicenseOffer,
     LicenseStatus,
@@ -32,6 +35,24 @@ def serialize_license(license_obj: License) -> dict:
             license_obj.last_validated_at.isoformat() if license_obj.last_validated_at else None
         ),
         "notes": license_obj.notes,
+    }
+
+
+def serialize_trial_record(record: DeviceTrialRecord, *, linked_license: License | None) -> dict:
+    """linked_license is whatever License row (if any) this same MAC has
+    since activated -- passed in by the view rather than queried here so a
+    list of these can be built with one extra query total instead of one
+    per row."""
+    ends_at = record.trial_started_at + TRIAL_DURATION
+    return {
+        "id": record.id,
+        "deviceMac": record.device_mac,
+        "trialStartedAt": record.trial_started_at.isoformat(),
+        "trialEndsAt": ends_at.isoformat(),
+        "isExpired": timezone.now() >= ends_at,
+        "firstSeenAt": record.created_at.isoformat(),
+        "licenseKey": linked_license.license_key if linked_license else None,
+        "licenseStatus": linked_license.status if linked_license else None,
     }
 
 

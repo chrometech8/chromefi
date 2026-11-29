@@ -13,7 +13,9 @@ import { LicenseTransferLogsPage } from './licenses/LicenseTransferLogsPage.tsx'
 import { LicensesPage } from './licenses/LicensesPage.tsx'
 import { MyLicensesPage } from './licenses/MyLicensesPage.tsx'
 import { MyTransferOffersPage } from './licenses/MyTransferOffersPage.tsx'
+import { MachinesActivePage } from './MachinesActivePage.tsx'
 import { MachinesPage } from './MachinesPage.tsx'
+import { MachinesTrialPage } from './MachinesTrialPage.tsx'
 import { MemberDashboardPage } from './MemberDashboardPage.tsx'
 import { MembersPage } from './members/MembersPage.tsx'
 import type { ViewKey } from './navItems.tsx'
@@ -23,8 +25,8 @@ import { useAuthRoute } from './useAuthRoute.ts'
 import { useAuthSession } from './useAuthSession.ts'
 import { useViewRoute } from './useViewRoute.ts'
 
-const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['members', 'images-comfast-ew71', 'images-esp32'])
-const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71', 'downloads-esp32'])
+const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['members', 'images-comfast-ew71', 'images-esp32', 'machines-active', 'machines-trial'])
+const MEMBER_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71', 'downloads-esp32', 'machines'])
 
 function App() {
   const { session, refetch } = useAuthSession()
@@ -99,6 +101,8 @@ function App() {
         'license-transfer-logs',
         'license-offers',
         'machines',
+        'machines-active',
+        'machines-trial',
         'members',
         'settings',
         'images-comfast-ew71',
@@ -128,6 +132,8 @@ function App() {
         // (LicenseTransferOffer -- an unrelated model, see MyTransferOffersPage).
         'license-offers': isAdmin ? <LicenseOffersPage /> : <MyTransferOffersPage />,
         machines: <MachinesPage />,
+        'machines-active': <MachinesActivePage />,
+        'machines-trial': <MachinesTrialPage />,
         members: <MembersPage />,
         settings: <SettingsPage user={session.user} />,
         'images-comfast-ew71': <ImagesPage deviceModel="comfast_ew71" />,

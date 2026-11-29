@@ -12,8 +12,10 @@ from accounts.permissions import IsAdmin
 from activity_log.models import ActivityVerb
 from activity_log.services import log_activity
 from licenses.models import (
+    DeviceTrialRecord,
     License,
     LicenseOffer,
+    LicenseStatus,
     LicenseTransferLog,
     LicenseTransferOffer,
 )
@@ -29,6 +31,7 @@ from licenses.serializers import (
     serialize_offer,
     serialize_transfer_log,
     serialize_transfer_offer,
+    serialize_trial_record,
 )
 from licenses.services import (
     DeviceAlreadyLicensed,
@@ -107,6 +110,45 @@ class LicenseListCreateView(APIView):
         )
         return Response(
             [serialize_license(lic) for lic in created], status=status.HTTP_201_CREATED
+        )
+
+
+class AdminActiveMachinesView(APIView):
+    """Admin-only, system-wide (unlike MyLicensesView's "mine" scope) --
+    every PisoWifi router currently holding an active license, regardless
+    of who owns it. Backs the Machines > Active page."""
+
+    permission_classes = (IsAdmin,)
+
+    def get(self, request):
+        licenses = (
+            License.objects.select_related("owner")
+            .filter(status=LicenseStatus.ACTIVE)
+            .exclude(device_id="")
+        )
+        return Response([serialize_license(lic) for lic in licenses])
+
+
+class AdminTrialMachinesView(APIView):
+    """Admin-only, system-wide record of every router that's ever reported
+    a local trial start (see licenses.models.DeviceTrialRecord) -- when it
+    started, when it's due to end (or already has), and whether that same
+    MAC has since activated a real license. Backs the Machines > Trial
+    page."""
+
+    permission_classes = (IsAdmin,)
+
+    def get(self, request):
+        records = DeviceTrialRecord.objects.order_by("-trial_started_at")
+        licenses_by_mac = {
+            lic.device_id: lic
+            for lic in License.objects.filter(device_id__in=[r.device_mac for r in records])
+        }
+        return Response(
+            [
+                serialize_trial_record(record, linked_license=licenses_by_mac.get(record.device_mac))
+                for record in records
+            ]
         )
 
 
