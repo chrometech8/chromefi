@@ -58,6 +58,8 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
   const [history, setHistory] = useState<LicensePurchase[] | undefined>()
   const [pendingResult, setPendingResult] = useState<LicensePurchase>()
   const [polling, setPolling] = useState(false)
+  const [pollTimedOut, setPollTimedOut] = useState(false)
+  const [checkingRef, setCheckingRef] = useState<string>()
 
   function loadHistory() {
     apiGet('/payments/mine/')
@@ -97,6 +99,7 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
       }
       if (attempts >= POLL_MAX_ATTEMPTS) {
         setPolling(false)
+        setPollTimedOut(true)
         window.sessionStorage.removeItem(SESSION_STORAGE_KEY)
         return
       }
@@ -168,6 +171,21 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
     }
   }
 
+  // Manual re-check for any pending row in Purchase History, not just the
+  // one this tab happened to redirect through -- the backend resolves a
+  // pending purchase to expired here too if its invoice window has passed
+  // with no paid webhook ever landing (payments.services.reconcile_if_expired),
+  // so this is also the way out of a purchase that would otherwise look
+  // stuck forever if a webhook delivery was ever missed.
+  async function handleCheckStatus(referenceId: string) {
+    setCheckingRef(referenceId)
+    const response = await apiGet(`/payments/checkout/${referenceId}/`).catch(() => null)
+    setCheckingRef(undefined)
+    if (!response?.ok) return
+    const purchase = (await response.json()) as LicensePurchase
+    setHistory((current) => current?.map((item) => (item.referenceId === referenceId ? purchase : item)))
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-3">
@@ -186,6 +204,13 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
             <Spinner />
             Confirming your payment with Xendit...
           </div>
+        </Alert>
+      )}
+      {pollTimedOut && (
+        <Alert tone="warning">
+          Still waiting on a final answer from Xendit -- this can happen if the payment is taking longer than usual.
+          Your purchase is in Purchase History below as "pending"; use its Check Status button any time, it'll update
+          automatically once Xendit confirms (or expires on its own after 30 minutes with no payment).
         </Alert>
       )}
       {pendingResult?.status === 'paid' && (
@@ -361,6 +386,16 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
                   >
                     {purchase.status}
                   </Badge>
+                  {purchase.status === 'pending' && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => void handleCheckStatus(purchase.referenceId)}
+                      loading={checkingRef === purchase.referenceId}
+                    >
+                      Check Status
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}

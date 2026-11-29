@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 
 from payments.models import LicensePurchase
 from payments.serializers import CheckoutCreateSerializer, serialize_purchase
-from payments.services import apply_xendit_webhook, create_checkout
+from payments.services import apply_xendit_webhook, create_checkout, reconcile_if_expired
 
 
 class CheckoutCreateView(APIView):
@@ -44,7 +44,7 @@ class CheckoutStatusView(APIView):
             return Response(status=status.HTTP_404_NOT_FOUND)
         if purchase.buyer_id != request.user.id:
             return Response(status=status.HTTP_404_NOT_FOUND)
-        return Response(serialize_purchase(purchase))
+        return Response(serialize_purchase(reconcile_if_expired(purchase)))
 
 
 class MyPurchasesView(APIView):
@@ -55,7 +55,7 @@ class MyPurchasesView(APIView):
 
     def get(self, request):
         purchases = LicensePurchase.objects.filter(buyer=request.user)
-        return Response([serialize_purchase(p) for p in purchases])
+        return Response([serialize_purchase(reconcile_if_expired(p)) for p in purchases])
 
 
 class XenditWebhookView(APIView):

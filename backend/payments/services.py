@@ -159,6 +159,24 @@ def mark_purchase_failed(
         return locked
 
 
+def reconcile_if_expired(purchase: LicensePurchase) -> LicensePurchase:
+    """A pending purchase is only ever meant to sit at "pending" until
+    Xendit's own webhook reports paid/expired/failed -- but a webhook
+    delivery can be delayed, dropped, or (if the callback token/URL is
+    ever misconfigured) never arrive at all, and nothing should leave a
+    purchase permanently stuck showing "pending" to its buyer because of
+    that. Called on every read of a purchase's status (checkout polling,
+    purchase history) as a self-healing backstop: once the invoice's own
+    expiry has passed with no paid webhook having landed, there's no
+    legitimate way for it to still succeed, so it's safe to resolve it to
+    expired right here instead of waiting indefinitely on Xendit."""
+    is_pending = purchase.status == PurchaseStatus.PENDING
+    is_past_expiry = purchase.expires_at and timezone.now() > purchase.expires_at
+    if is_pending and is_past_expiry:
+        return mark_purchase_failed(purchase, status_value=PurchaseStatus.EXPIRED)
+    return purchase
+
+
 def _compute_body_hash(payload: dict) -> str:
     try:
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
