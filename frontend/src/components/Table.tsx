@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { cx } from '../design-system/cx.ts'
+import { Button } from './Button.tsx'
+
+const PAGE_SIZE = 10
 
 type TableColumnBase = {
   header: string
@@ -32,9 +35,44 @@ function cellContent<T>(column: TableColumn<T>, row: T): ReactNode {
 }
 
 export function Table<T>({ columns, rows, getRowKey, emptyMessage = 'No records found.' }: TableProps<T>) {
+  const [page, setPage] = useState(1)
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  // Clamped rather than stored -- if `rows` shrinks (a reload, a filter) while
+  // sitting on a now out-of-range page, this snaps back to the last valid one
+  // on its own instead of rendering an empty page with no way back.
+  const currentPage = Math.min(page, totalPages)
+  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
   return (
     <div className="overflow-hidden rounded-lg border border-border font-sans shadow-sm">
-      <div className="overflow-x-auto">
+      {/* Phone widths: a real <table> forces either tiny unreadable text or a
+          horizontal scroll that clips the first column out of view with no
+          obvious affordance to scroll back -- a stacked label/value card per
+          row keeps every column on screen with no scrolling at all. */}
+      <div className="divide-y divide-border bg-code-bg sm:hidden">
+        {rows.length === 0 ? (
+          <div className="px-4 py-8 text-center text-sm text-text">{emptyMessage}</div>
+        ) : (
+          pageRows.map((row) => (
+            <div key={getRowKey(row)} className="flex flex-col gap-2 px-4 py-3">
+              {columns.map((column) =>
+                column.srOnly ? (
+                  <div key={column.key} className="mt-1 border-t border-border pt-2 text-sm text-text-heading">
+                    {cellContent(column, row)}
+                  </div>
+                ) : (
+                  <div key={column.key} className="flex items-start justify-between gap-3">
+                    <span className="shrink-0 text-xs font-medium tracking-wide text-text uppercase">{column.header}</span>
+                    <span className="text-right text-sm text-text-heading">{cellContent(column, row)}</span>
+                  </div>
+                ),
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="hidden overflow-x-auto sm:block">
         <table className="min-w-full divide-y divide-border text-left">
           <thead className="bg-bg">
             <tr>
@@ -57,7 +95,7 @@ export function Table<T>({ columns, rows, getRowKey, emptyMessage = 'No records 
                 </td>
               </tr>
             ) : (
-              rows.map((row) => (
+              pageRows.map((row) => (
                 <tr key={getRowKey(row)} className="group transition-colors hover:bg-bg">
                   {columns.map((column) => (
                     <td
@@ -73,6 +111,22 @@ export function Table<T>({ columns, rows, getRowKey, emptyMessage = 'No records 
           </tbody>
         </table>
       </div>
+
+      {rows.length > PAGE_SIZE && (
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-bg px-4 py-3">
+          <span className="text-sm text-text">
+            Page {currentPage} of {totalPages}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" disabled={currentPage <= 1} onPress={() => setPage(currentPage - 1)}>
+              Previous
+            </Button>
+            <Button variant="secondary" size="sm" disabled={currentPage >= totalPages} onPress={() => setPage(currentPage + 1)}>
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
