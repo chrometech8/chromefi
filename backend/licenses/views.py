@@ -403,7 +403,7 @@ class DeviceTrialSeenView(APIView):
         body = DeviceTrialSeenSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         started_at = datetime.datetime.fromtimestamp(
-            body.validated_data["started_at"], tz=datetime.timezone.utc
+            body.validated_data["started_at"], tz=datetime.UTC
         )
         authoritative = record_device_trial_seen(
             device_mac=body.validated_data["device_id"], started_at=started_at

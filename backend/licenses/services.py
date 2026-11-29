@@ -1,8 +1,8 @@
+import datetime
+
 from django.contrib.auth import authenticate
 from django.db import transaction
 from django.utils import timezone
-
-import datetime
 
 from accounts.models import User
 from licenses.models import (

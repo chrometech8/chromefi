@@ -16,8 +16,6 @@ from accounts.mailer import (
 from accounts.models import Role, User
 from accounts.password_reset import build_reset_url, resolve_user_from_reset_link
 from accounts.permissions import IsAdmin
-from activity_log.models import ActivityVerb
-from activity_log.services import log_activity
 from accounts.serializers import (
     LoginSerializer,
     MemberRoleUpdateSerializer,
@@ -38,6 +36,8 @@ from accounts.services import (
     set_member_role,
     signup_user,
 )
+from activity_log.models import ActivityVerb
+from activity_log.services import log_activity
 
 # A long-lived session when "remember this device" is checked at login;
 # otherwise the session cookie expires when the browser closes (Django's
