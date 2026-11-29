@@ -72,6 +72,7 @@ export function LicensesPage() {
     },
     { key: 'deviceId', header: 'Device ID', render: (l) => <span className="font-mono">{l.deviceId || '—'}</span> },
     { key: 'licenseKey', header: 'License Key', render: (l) => <CopyableValue value={l.licenseKey} label="Copy license key" /> },
+    { key: 'issuedAt', header: 'Generated', render: (l) => new Date(l.issuedAt).toLocaleDateString() },
     {
       key: 'status',
       header: 'Status',
