@@ -65,6 +65,7 @@ class SentEmail(models.Model):
         ("admin_signup_alert", "Admin signup alert"),
         ("password_reset", "Password reset"),
         ("set_password_invite", "Set password (invite)"),
+        ("system_activity", "System activity alert"),
     )
     STATUS_CHOICES = (("sent", "Sent"), ("failed", "Failed"))
 

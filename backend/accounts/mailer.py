@@ -6,9 +6,11 @@ so this doesn't drift into its own second convention."""
 
 import logging
 import re
+import threading
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.db import connection
 from django.template.loader import render_to_string
 
 logger = logging.getLogger(__name__)
@@ -88,8 +90,9 @@ def _record_sent_email(
         )
 
 
-def _dispatch_email(*, category: str, subject: str, recipient: str, text_body: str, html_body: str) -> bool:
-    from_email = settings.DEFAULT_FROM_EMAIL
+def _send_and_record(
+    *, category: str, subject: str, recipient: str, from_email: str, text_body: str, html_body: str
+) -> None:
     message = EmailMultiAlternatives(subject=subject, body=text_body, from_email=from_email, to=[recipient])
     message.attach_alternative(html_body, "text/html")
 
@@ -102,12 +105,39 @@ def _dispatch_email(*, category: str, subject: str, recipient: str, text_body: s
             text_body=text_body, html_body=html_body, status="failed",
             error_message=f"{type(exc).__name__}: {exc}",
         )
-        return False
+        return
 
     _record_sent_email(
         category=category, subject=subject, recipient=recipient, from_email=from_email,
         text_body=text_body, html_body=html_body, status="sent",
     )
+
+
+def _dispatch_email(*, category: str, subject: str, recipient: str, text_body: str, html_body: str) -> bool:
+    """Hands the actual SMTP send off to a background thread instead of
+    blocking the request that triggered it (generating a license, signing
+    up, requesting a password reset, ...) on however long the mail server
+    takes to respond -- including however long it takes to time out if
+    it's unreachable (an unreachable/firewalled SMTP host is exactly what
+    made License Keys' own "Generate" hang -- see SentEmail for the
+    per-attempt outcome instead of this call's own return value, which no
+    caller actually branches on today). The background thread gets its own
+    DB connection (Django connections are thread-local) and must close it
+    itself since it never goes through request_finished like the request's
+    own thread does -- a daemon thread so a recycling worker process can't
+    hang around waiting on one that's still mid-send."""
+    from_email = settings.DEFAULT_FROM_EMAIL
+
+    def _run():
+        try:
+            _send_and_record(
+                category=category, subject=subject, recipient=recipient, from_email=from_email,
+                text_body=text_body, html_body=html_body,
+            )
+        finally:
+            connection.close()
+
+    threading.Thread(target=_run, daemon=True).start()
     return True
 
 
