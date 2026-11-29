@@ -21,6 +21,10 @@ class LastAdminError(Exception):
     pass
 
 
+class LastActiveAdminError(Exception):
+    pass
+
+
 class EmailAlreadyRegistered(Exception):
     pass
 
@@ -75,5 +79,28 @@ def set_member_role(*, target: User, role: str) -> User:
 
     target.role = role
     target.is_staff = role == Role.ADMIN
+    target.save()
+    return target
+
+
+def set_member_active(*, target: User, is_active: bool) -> User:
+    """Blocks/unblocks an account -- the admin-facing equivalent of GitLab's
+    own Users > Block action. A blocked account keeps its role and license
+    history untouched; it just can't sign in (accounts.views.LoginView's
+    authenticate() call already refuses an inactive user) and
+    accounts.middleware.EnforceActiveUserMiddleware ends its session on its
+    very next request if it was already signed in. Refuses to block the
+    last remaining active admin, same reasoning as set_member_role's
+    last-admin guard: it would lock every admin-only feature (including
+    this one) with nobody left able to unblock it back without falling
+    through to the CLI."""
+    if (
+        target.role == Role.ADMIN
+        and not is_active
+        and not User.objects.filter(role=Role.ADMIN, is_active=True).exclude(pk=target.pk).exists()
+    ):
+        raise LastActiveAdminError
+
+    target.is_active = is_active
     target.save()
     return target

@@ -55,6 +55,19 @@ export function MembersPage() {
     if (response?.ok) load()
   }
 
+  async function handleToggleActive(member: Member) {
+    setBusyId(member.id)
+    const response = await apiPatch(`/members/${member.id}/status/`, { is_active: !member.isActive }).catch(() => null)
+    setBusyId(null)
+    if (response?.ok) {
+      load()
+      return
+    }
+    const body: unknown = await response?.json().catch(() => null)
+    const detail = typeof body === 'object' && body !== null && 'detail' in body ? String(body.detail) : undefined
+    setError(detail ?? "Couldn't update that member's status.")
+  }
+
   const columns: TableColumn<Member>[] = [
     { key: 'name', header: 'Name', render: (m) => m.name || '—' },
     { key: 'email', header: 'Email' },
@@ -62,14 +75,17 @@ export function MembersPage() {
     {
       key: 'hasSetPassword',
       header: 'Status',
-      render: (m) => <Badge tone={m.hasSetPassword ? 'success' : 'warning'}>{m.hasSetPassword ? 'Active' : 'Invite pending'}</Badge>,
+      render: (m) => {
+        if (!m.isActive) return <Badge tone="danger">Blocked</Badge>
+        return <Badge tone={m.hasSetPassword ? 'success' : 'warning'}>{m.hasSetPassword ? 'Active' : 'Invite pending'}</Badge>
+      },
     },
     {
       key: 'actions',
       header: 'Actions',
       srOnly: true,
       render: (m) => (
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-2">
           <select
             value={m.role}
             onChange={(event) => void handleRoleChange(m, event.target.value as Role)}
@@ -82,6 +98,14 @@ export function MembersPage() {
               </option>
             ))}
           </select>
+          <Button
+            variant={m.isActive ? 'danger' : 'secondary'}
+            size="sm"
+            disabled={busyId === m.id}
+            onPress={() => void handleToggleActive(m)}
+          >
+            {m.isActive ? 'Block' : 'Unblock'}
+          </Button>
         </div>
       ),
     },

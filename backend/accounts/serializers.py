@@ -24,6 +24,10 @@ class MemberRoleUpdateSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=Role.choices)
 
 
+class MemberStatusUpdateSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField()
+
+
 class SignupSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=255)
     email = serializers.EmailField()

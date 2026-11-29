@@ -19,6 +19,7 @@ from accounts.permissions import IsAdmin
 from accounts.serializers import (
     LoginSerializer,
     MemberRoleUpdateSerializer,
+    MemberStatusUpdateSerializer,
     MemberWriteSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -28,8 +29,10 @@ from accounts.serializers import (
 from accounts.services import (
     EmailAlreadyRegistered,
     InvalidEmailDomain,
+    LastActiveAdminError,
     LastAdminError,
     grant_role,
+    set_member_active,
     set_member_role,
     signup_user,
 )
@@ -262,6 +265,35 @@ class MemberDetailView(APIView):
         except LastAdminError:
             return Response(
                 {"detail": "Can't demote the last remaining admin."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        return Response(serialize_member(target))
+
+
+class MemberStatusView(APIView):
+    """Blocks/unblocks a member account -- the admin-facing equivalent of
+    GitLab's own Users > Block action, kept as its own endpoint (like
+    licenses' separate transfer/revoke actions) rather than folded into
+    MemberDetailView's role PATCH, since it's a distinct action with its
+    own guard (can't block the last active admin)."""
+
+    permission_classes = (IsAdmin,)
+
+    def patch(self, request, pk):
+        try:
+            target = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        body = MemberStatusUpdateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+
+        try:
+            set_member_active(target=target, is_active=body.validated_data["is_active"])
+        except LastActiveAdminError:
+            return Response(
+                {"detail": "Can't block the last remaining active admin."},
                 status=status.HTTP_409_CONFLICT,
             )
 
