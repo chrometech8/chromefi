@@ -12,12 +12,14 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <title>ChromeFi Manager</title>
     <script>
-      // Applies a stored light/dark choice before first paint, so there's no flash of the
-      // wrong theme while main.tsx loads. Mirrors src/theme.ts's own logic -- kept inline and
-      // duplicated (not imported) because it has to run before any module script does.
+      // Applies a stored light/dark choice and accent color before first paint, so there's no
+      // flash of the wrong theme while main.tsx loads. Mirrors src/theme.ts's own logic -- kept
+      // inline and duplicated (not imported) because it has to run before any module script does.
       try {
         var theme = window.localStorage.getItem('chromefi-manager-theme')
         if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme)
+        var accent = window.localStorage.getItem('chromefi-manager-accent')
+        if (accent && accent !== 'default') document.documentElement.setAttribute('data-accent', accent)
       } catch (e) {}
     </script>
   </head>

@@ -11,20 +11,44 @@
   --shadow-*: initial;
   --font-*: initial;
   --text-*: initial;
-  --color-text: #4b5563;
-  --color-text-heading: #111827;
+  --color-text: #55545c;
+  --color-text-heading: #1f1e24;
   --color-bg: #fff;
-  --color-border: #e5e7eb;
-  --color-code-bg: #f3f4f6;
-  --color-accent: #2a7c87;
-  --color-accent-bg: rgba(42, 124, 135, 0.1);
-  --color-accent-border: rgba(42, 124, 135, 0.5);
-  --color-success: #008000;
-  --color-success-bg: rgba(0, 128, 0, 0.1);
-  --color-danger: #dc143c;
-  --color-danger-bg: rgba(220, 20, 60, 0.1);
-  --color-warning: #b45309;
-  --color-warning-bg: rgba(180, 83, 9, 0.1);
+  --color-canvas: #f5f5f7;
+  --color-border: #e3e3e8;
+  --color-code-bg: #f5f5f7;
+  --color-accent: #6753b5;
+  --color-accent-bg: rgba(103, 83, 181, 0.1);
+  --color-accent-border: rgba(103, 83, 181, 0.5);
+  --color-success: #1aaa55;
+  --color-success-bg: rgba(26, 170, 85, 0.1);
+  --color-danger: #c91c00;
+  --color-danger-bg: rgba(201, 28, 0, 0.1);
+  --color-warning: #a35200;
+  --color-warning-bg: rgba(163, 82, 0, 0.1);
+  /* Top bar follows the page's own light/dark theme, same as GitLab's own
+     header does (confirmed against GitLab's real Preferences page: its
+     top bar is white in light mode, not fixed dark). */
+  --color-topbar: #fff;
+  --color-topbar-border: rgba(0, 0, 0, 0.08);
+  --color-topbar-text: #55545c;
+  --color-topbar-text-heading: #1f1e24;
+  --color-topbar-hover: rgba(0, 0, 0, 0.05);
+  /* Classic GitLab link blue -- distinct from --color-accent (purple),
+     which is reserved for active/selected UI state, not in-content links. */
+  --color-link: #1f75cb;
+  /* Static preview colors for Settings > Appearance's theme swatches
+     (SettingsPage.tsx's ThemeSwatch) -- deliberately constant regardless
+     of light/dark mode (these are "what would this variant look like",
+     not the live page's own current accent) and declared only here, not
+     per-theme, unlike --color-accent itself below. Same hex values as
+     this file's own [data-accent] override blocks further down. */
+  --color-swatch-default: #6753b5;
+  --color-swatch-indigo: #4f46e5;
+  --color-swatch-blue: #1f75cb;
+  --color-swatch-green: #1f8a4c;
+  --color-swatch-red: #c91c3a;
+  --color-swatch-gray: #44464c;
   --spacing-0: 0px;
   --spacing-1: 4px;
   --spacing-2: 8px;
@@ -57,6 +81,7 @@
     --color-text: #9ca3af;
     --color-text-heading: #f3f4f6;
     --color-bg: #16171d;
+    --color-canvas: #16171d;
     --color-border: #2e303a;
     --color-code-bg: #1f2028;
     --color-accent: #c084fc;
@@ -68,6 +93,12 @@
     --color-danger-bg: rgba(251, 113, 133, 0.15);
     --color-warning: #fbbf24;
     --color-warning-bg: rgba(251, 191, 36, 0.15);
+    --color-topbar: #18171f;
+    --color-topbar-border: rgba(255, 255, 255, 0.08);
+    --color-topbar-text: #c6c6d1;
+    --color-topbar-text-heading: #ffffff;
+    --color-topbar-hover: rgba(255, 255, 255, 0.08);
+    --color-link: #4daaff;
     --shadow-sm-scheme: rgba(0, 0, 0, 0.3) 0 1px 3px 0, rgba(0, 0, 0, 0.2) 0 1px 2px -1px;
     --shadow-md-scheme: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
   }
@@ -78,20 +109,27 @@
    regardless of source order whenever `data-theme` is set; "system" leaves it
    unset and the `prefers-color-scheme` block above decides instead. */
 :root[data-theme='light'] {
-  --color-text: #4b5563;
-  --color-text-heading: #111827;
+  --color-text: #55545c;
+  --color-text-heading: #1f1e24;
   --color-bg: #fff;
-  --color-border: #e5e7eb;
-  --color-code-bg: #f3f4f6;
-  --color-accent: #2a7c87;
-  --color-accent-bg: rgba(42, 124, 135, 0.1);
-  --color-accent-border: rgba(42, 124, 135, 0.5);
-  --color-success: #008000;
-  --color-success-bg: rgba(0, 128, 0, 0.1);
-  --color-danger: #dc143c;
-  --color-danger-bg: rgba(220, 20, 60, 0.1);
-  --color-warning: #b45309;
-  --color-warning-bg: rgba(180, 83, 9, 0.1);
+  --color-canvas: #f5f5f7;
+  --color-border: #e3e3e8;
+  --color-code-bg: #f5f5f7;
+  --color-accent: #6753b5;
+  --color-accent-bg: rgba(103, 83, 181, 0.1);
+  --color-accent-border: rgba(103, 83, 181, 0.5);
+  --color-success: #1aaa55;
+  --color-success-bg: rgba(26, 170, 85, 0.1);
+  --color-danger: #c91c00;
+  --color-danger-bg: rgba(201, 28, 0, 0.1);
+  --color-warning: #a35200;
+  --color-warning-bg: rgba(163, 82, 0, 0.1);
+  --color-topbar: #fff;
+  --color-topbar-border: rgba(0, 0, 0, 0.08);
+  --color-topbar-text: #55545c;
+  --color-topbar-text-heading: #1f1e24;
+  --color-topbar-hover: rgba(0, 0, 0, 0.05);
+  --color-link: #1f75cb;
   --shadow-sm-scheme: rgba(0, 0, 0, 0.05) 0 1px 3px 0, rgba(0, 0, 0, 0.05) 0 1px 2px -1px;
   --shadow-md-scheme: rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 }
@@ -100,6 +138,7 @@
   --color-text: #9ca3af;
   --color-text-heading: #f3f4f6;
   --color-bg: #16171d;
+  --color-canvas: #16171d;
   --color-border: #2e303a;
   --color-code-bg: #1f2028;
   --color-accent: #c084fc;
@@ -111,6 +150,45 @@
   --color-danger-bg: rgba(251, 113, 133, 0.15);
   --color-warning: #fbbf24;
   --color-warning-bg: rgba(251, 191, 36, 0.15);
+  --color-topbar: #18171f;
+  --color-topbar-border: rgba(255, 255, 255, 0.08);
+  --color-topbar-text: #c6c6d1;
+  --color-topbar-text-heading: #ffffff;
+  --color-topbar-hover: rgba(255, 255, 255, 0.08);
+  --color-link: #4daaff;
   --shadow-sm-scheme: rgba(0, 0, 0, 0.3) 0 1px 3px 0, rgba(0, 0, 0, 0.2) 0 1px 2px -1px;
   --shadow-md-scheme: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+}
+
+/* Accent color variants (Settings > Preferences > Theme, src/theme.ts's
+   AccentVariant) -- deliberately separate from the light/dark blocks
+   above and placed last so they win the cascade tie regardless of which
+   light/dark theme is active, overriding only the accent-related tokens
+   and leaving everything else (bg/text/etc.) exactly as that theme set
+   it. "default" needs no block -- it's just this file's own built-in
+   purple from the blocks above. */
+:root[data-accent='indigo'] {
+  --color-accent: #4f46e5;
+  --color-accent-bg: rgba(79, 70, 229, 0.1);
+  --color-accent-border: rgba(79, 70, 229, 0.5);
+}
+:root[data-accent='blue'] {
+  --color-accent: #1f75cb;
+  --color-accent-bg: rgba(31, 117, 203, 0.1);
+  --color-accent-border: rgba(31, 117, 203, 0.5);
+}
+:root[data-accent='green'] {
+  --color-accent: #1f8a4c;
+  --color-accent-bg: rgba(31, 138, 76, 0.1);
+  --color-accent-border: rgba(31, 138, 76, 0.5);
+}
+:root[data-accent='red'] {
+  --color-accent: #c91c3a;
+  --color-accent-bg: rgba(201, 28, 58, 0.1);
+  --color-accent-border: rgba(201, 28, 58, 0.5);
+}
+:root[data-accent='gray'] {
+  --color-accent: #44464c;
+  --color-accent-bg: rgba(68, 70, 76, 0.1);
+  --color-accent-border: rgba(68, 70, 76, 0.5);
 }

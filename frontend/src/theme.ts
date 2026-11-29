@@ -20,3 +20,28 @@ export function setThemePreference(preference: ThemePreference): void {
   window.localStorage.setItem(STORAGE_KEY, preference)
   applyThemePreference(preference)
 }
+
+/** The accent color itself (separate from light/dark) -- "default" is the
+ * app's own purple with no override needed; the rest each override just
+ * --color-accent/-bg/-border in theme.css, applied via [data-accent] so
+ * they layer on top of whichever light/dark theme is active. */
+export const ACCENT_VARIANTS = ['default', 'indigo', 'blue', 'green', 'red', 'gray'] as const
+
+export type AccentVariant = (typeof ACCENT_VARIANTS)[number]
+
+const ACCENT_STORAGE_KEY = 'chromefi-manager-accent'
+
+export function getStoredAccentVariant(): AccentVariant {
+  const stored = window.localStorage.getItem(ACCENT_STORAGE_KEY)
+  return (ACCENT_VARIANTS as readonly string[]).includes(stored ?? '') ? (stored as AccentVariant) : 'default'
+}
+
+export function applyAccentVariant(variant: AccentVariant): void {
+  if (variant === 'default') document.documentElement.removeAttribute('data-accent')
+  else document.documentElement.setAttribute('data-accent', variant)
+}
+
+export function setAccentVariant(variant: AccentVariant): void {
+  window.localStorage.setItem(ACCENT_STORAGE_KEY, variant)
+  applyAccentVariant(variant)
+}

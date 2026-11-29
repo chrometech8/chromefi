@@ -249,3 +249,38 @@ export const navItems: NavItem[] = [
     ),
   },
 ]
+
+export type SearchableNavItem = { key: ViewKey; label: string; groupLabel?: string }
+
+/** Every page the signed-in role can actually navigate to, flattened out of
+ * the group/leaf tree -- backs the topbar search's "Go to" results. Same
+ * admin/member visibility rule Sidebar's own NavList applies. */
+export function getSearchableNavItems(isAdmin: boolean): SearchableNavItem[] {
+  const visible = (item: NavItemBase) => (!item.adminOnly || isAdmin) && (!item.memberOnly || !isAdmin)
+  const results: SearchableNavItem[] = []
+  for (const item of navItems) {
+    if (!visible(item)) continue
+    if (!item.children) {
+      results.push({ key: item.key, label: item.label })
+      continue
+    }
+    for (const child of item.children) {
+      if (visible(child)) results.push({ key: child.key, label: child.label, groupLabel: item.label })
+    }
+  }
+  return results
+}
+
+/** Resolves the active view into a breadcrumb trail (its parent group's
+ * label, if any, then its own) -- used by AppShell's breadcrumb strip, the
+ * same "Section / Page" pattern GitLab's own breadcrumb bar uses. */
+export function getBreadcrumb(view: ViewKey): string[] {
+  for (const item of navItems) {
+    if (item.key === view) return [item.label]
+    if (item.children) {
+      const child = item.children.find((c) => c.key === view)
+      if (child) return [item.label, child.label]
+    }
+  }
+  return []
+}
