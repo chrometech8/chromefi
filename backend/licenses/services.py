@@ -2,8 +2,11 @@ from django.contrib.auth import authenticate
 from django.db import transaction
 from django.utils import timezone
 
+import datetime
+
 from accounts.models import User
 from licenses.models import (
+    DeviceTrialRecord,
     License,
     LicenseStatus,
     LicenseTransferLog,
@@ -272,3 +275,33 @@ def decline_transfer_offer(*, offer: LicenseTransferOffer, declining_user: User)
     offer.responded_at = timezone.now()
     offer.save(update_fields=["status", "responded_at"])
     return offer
+
+
+@transaction.atomic
+def record_device_trial_seen(
+    *, device_mac: str, started_at: datetime.datetime
+) -> datetime.datetime:
+    """Registers (or corrects) this router's earliest-known trial start --
+    the one server-side defense against a factory-reset-style reflash
+    wiping a router's own local trial stamp (license.sh's
+    license_init_trial on the firmware side) and letting it look like a
+    brand-new, never-trialed device. device_mac is read from hardware
+    there, so it survives any software reflash untouched, unlike the
+    local UCI stamp itself.
+
+    Returns the AUTHORITATIVE (earliest-ever-seen) started_at for this
+    MAC -- on a device's very first-ever contact this is just
+    `started_at` echoed straight back (nothing to compare against yet);
+    on any later contact (a normal re-sync, or a reset device reporting a
+    too-late "now") it's whichever of the stored value and `started_at`
+    is actually earlier. Never moved later once set -- a device cannot
+    use this endpoint to push its own trial-expiry further out, only to
+    have an artificially-late local reset corrected back to the truth."""
+    device_mac = device_mac.strip().upper()
+    record, created = DeviceTrialRecord.objects.select_for_update().get_or_create(
+        device_mac=device_mac, defaults={"trial_started_at": started_at}
+    )
+    if not created and started_at < record.trial_started_at:
+        record.trial_started_at = started_at
+        record.save(update_fields=["trial_started_at"])
+    return record.trial_started_at

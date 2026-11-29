@@ -140,6 +140,7 @@ REST_FRAMEWORK = {
     # LicenseValidateView) that don't set throttle_classes themselves.
     "DEFAULT_THROTTLE_RATES": {
         "license-activate": "10/hour",
+        "device-trial-seen": "20/hour",
     },
 }
 

@@ -1,3 +1,5 @@
+import datetime
+
 from django.db.models import Q
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -16,6 +18,7 @@ from licenses.models import (
     LicenseTransferOffer,
 )
 from licenses.serializers import (
+    DeviceTrialSeenSerializer,
     LicenseActivateSerializer,
     LicenseGenerateSerializer,
     LicenseOfferWriteSerializer,
@@ -43,6 +46,7 @@ from licenses.services import (
     decline_transfer_offer,
     generate_licenses,
     is_license_usable,
+    record_device_trial_seen,
     release_license_device,
     set_license_status,
     validate_license,
@@ -68,6 +72,14 @@ class LicenseActivateThrottle(AnonRateThrottle):
     # password, so it needs its own (tighter) scope rather than sharing
     # whatever default anon rate the rest of the API might one day set.
     scope = "license-activate"
+
+
+class DeviceTrialSeenThrottle(AnonRateThrottle):
+    # A router calls this at most a few times a day (once when it stamps a
+    # new local trial, then every 6h via license-check.sh until synced) --
+    # its own scope keeps a flood of fabricated device_id values from one
+    # source from being able to bloat DeviceTrialRecord.
+    scope = "device-trial-seen"
 
 
 class LicenseListCreateView(APIView):
@@ -372,6 +384,31 @@ class LicenseValidateView(APIView):
                 "expiresAt": license_obj.expires_at.isoformat() if license_obj.expires_at else None,
             }
         )
+
+
+class DeviceTrialSeenView(APIView):
+    """Public (no auth), called by the router itself, best-effort: once
+    the moment it's about to stamp a local trial (license.sh's
+    license_init_trial), and periodically after via license-check.sh
+    until it gets back a confirmed response. See licenses.services.
+    record_device_trial_seen for why this exists -- it's the one thing
+    that survives a factory-reset-style reflash wiping the router's own
+    local trial stamp, since device_id here is read from hardware and a
+    software reflash can't change it."""
+
+    permission_classes = (AllowAny,)
+    throttle_classes = (DeviceTrialSeenThrottle,)
+
+    def post(self, request):
+        body = DeviceTrialSeenSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        started_at = datetime.datetime.fromtimestamp(
+            body.validated_data["started_at"], tz=datetime.timezone.utc
+        )
+        authoritative = record_device_trial_seen(
+            device_mac=body.validated_data["device_id"], started_at=started_at
+        )
+        return Response({"started_at": int(authoritative.timestamp())})
 
 
 class LicenseActivateView(APIView):

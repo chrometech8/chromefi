@@ -48,6 +48,17 @@ class LicenseValidateSerializer(serializers.Serializer):
     device_id = serializers.CharField()
 
 
+class DeviceTrialSeenSerializer(serializers.Serializer):
+    device_id = serializers.CharField(max_length=32)
+    # Unix epoch seconds, matching the router's own `now()` (date +%s) --
+    # not a DateTimeField, since the firmware side has no ISO formatting
+    # helper and plain integer arithmetic is all license.sh already does.
+    # Bounded well inside datetime's own range (public, unauthenticated
+    # endpoint) so a wildly out-of-range value 400s here instead of
+    # datetime.fromtimestamp raising further down in the view.
+    started_at = serializers.IntegerField(min_value=0, max_value=4102444800)  # 2100-01-01 UTC
+
+
 class LicenseActivateSerializer(serializers.Serializer):
     license_key = serializers.CharField()
     device_id = serializers.CharField()

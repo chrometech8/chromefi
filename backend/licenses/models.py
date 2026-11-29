@@ -184,3 +184,21 @@ class LicenseTransferLog(models.Model):
         from_label = self.from_owner.email if self.from_owner_id else "unassigned"
         to_label = self.to_owner.email if self.to_owner_id else "unassigned"
         return f"{self.license.license_key}: {from_label} -> {to_label}"
+
+
+class DeviceTrialRecord(models.Model):
+    """One row per PisoWifi router that's ever reported a local trial
+    start -- the server-side anchor that survives a factory-reset-style
+    reflash wiping the router's own local trial stamp (its device_mac is
+    read from hardware and can't change via any software reflash, unlike
+    everything else a factory reset wipes). Written/read by
+    licenses.services.record_device_trial_seen, called from
+    licenses.views.DeviceTrialSeenView -- see that service function for
+    why trial_started_at is never moved later once set."""
+
+    device_mac = models.CharField(max_length=32, unique=True)
+    trial_started_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"{self.device_mac} (trial started {self.trial_started_at.isoformat()})"

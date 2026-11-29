@@ -3,6 +3,7 @@ from django.urls import path
 from licenses.views import (
     AcceptTransferOfferView,
     DeclineTransferOfferView,
+    DeviceTrialSeenView,
     LicenseActivateView,
     LicenseDetailView,
     LicenseListCreateView,
@@ -21,6 +22,7 @@ urlpatterns = [
     path("mine/", MyLicensesView.as_view()),
     path("validate/", LicenseValidateView.as_view()),
     path("activate/", LicenseActivateView.as_view()),
+    path("trial-seen/", DeviceTrialSeenView.as_view()),
     path("offers/", LicenseOfferListCreateView.as_view()),
     path("offers/<int:pk>/", LicenseOfferDetailView.as_view()),
     path("transfer-logs/", LicenseTransferLogListView.as_view()),
