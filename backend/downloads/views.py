@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.http import FileResponse
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -77,6 +78,30 @@ class FirmwareImageDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class FirmwareImageFileView(APIView):
+    """Streams the actual firmware bytes through this app's own domain
+    instead of ever handing out a direct storage URL -- see
+    downloads.serializers.build_file_url for why (in short: a pre-signed
+    S3 URL embeds this AWS account's bucket name/account ID and an
+    access-key ID in its querystring, which has no business leaking to
+    whoever downloads a firmware image or inspects a router's own
+    OTA-update traffic). AllowAny, same effective trust level as before:
+    a pre-signed URL carried no Django auth either, just a time-limited
+    signature anyone holding the link could already use regardless of
+    session."""
+
+    permission_classes = (AllowAny,)
+
+    def get(self, request, pk):
+        try:
+            image = FirmwareImage.objects.get(pk=pk)
+        except FirmwareImage.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        filename = image.original_filename or image.file.name.rsplit("/", 1)[-1]
+        return FileResponse(image.file.open("rb"), as_attachment=True, filename=filename)
+
+
 class FirmwareIngestView(APIView):
     """Used only by the firmware-build CI pipeline (a separate repo), never
     by the frontend -- see downloads.permissions.HasFirmwareIngestToken.
@@ -138,7 +163,7 @@ class LatestFirmwareImageView(APIView):
                 {"detail": "No published firmware for this device model."}, status=status.HTTP_404_NOT_FOUND
             )
 
-        return Response({"version": image.version, "url": build_file_url(request, image.file)})
+        return Response({"version": image.version, "url": build_file_url(request, image)})
 
 
 class AvailableFirmwareImagesView(APIView):

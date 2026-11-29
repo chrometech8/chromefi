@@ -1,17 +1,18 @@
+from django.urls import reverse
 from rest_framework import serializers
 
 from downloads.models import DeviceModel, FirmwareImage
 
 
-def build_file_url(request, file_field) -> str:
-    """FileField.url is already a full URL under S3 (and possibly
-    pre-signed, see config.settings.STORAGES) but only an absolute PATH
-    under local FileSystemStorage -- the frontend runs on a different
-    origin/port than this API, so a bare path wouldn't resolve there."""
-    url = file_field.url
-    if url.startswith(("http://", "https://")):
-        return url
-    return request.build_absolute_uri(url)
+def build_file_url(request, image: FirmwareImage) -> str:
+    """Always this app's own domain, proxied through
+    downloads.views.FirmwareImageFileView -- never FileField.url directly.
+    Under S3 that would be a pre-signed URL exposing this AWS account's
+    bucket name/account ID and an access-key ID in the querystring to
+    whoever downloads a firmware image or inspects a router's own
+    OTA-update traffic, which isn't this app's business to hand out."""
+    path = reverse("firmware-image-file", args=[image.pk])
+    return request.build_absolute_uri(path)
 
 
 def serialize_firmware_image(image: FirmwareImage, request) -> dict:
@@ -25,7 +26,7 @@ def serialize_firmware_image(image: FirmwareImage, request) -> dict:
         "isActive": image.is_active,
         "uploadedByEmail": image.uploaded_by.email if image.uploaded_by_id else None,
         "uploadedAt": image.uploaded_at.isoformat(),
-        "url": build_file_url(request, image.file),
+        "url": build_file_url(request, image),
     }
 
 
