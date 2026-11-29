@@ -65,11 +65,17 @@ def quote_price(*, tier: str, quantity: int, buyer_is_distributor: bool) -> Pric
     if tier == TIER_REGULAR:
         if not (1 <= qty <= REGULAR_MAX_QUANTITY):
             raise ValidationError(f"Regular quantity must be between 1 and {REGULAR_MAX_QUANTITY}.")
+        # A distributor's "regular price" IS the discounted distributor
+        # rate -- every future purchase, not just ones made through the
+        # Distributor tier's own repeat-purchase path (same rate, same
+        # account, so there's no reason to make them pick a different
+        # card to get it).
+        unit_price = DISTRIBUTOR_REPEAT_UNIT_PRICE if buyer_is_distributor else REGULAR_UNIT_PRICE
         return PriceQuote(
             tier=tier,
             quantity=qty,
-            unit_price=REGULAR_UNIT_PRICE,
-            total=(REGULAR_UNIT_PRICE * qty).quantize(Decimal("0.01")),
+            unit_price=unit_price,
+            total=(unit_price * qty).quantize(Decimal("0.01")),
             grants_distributor_status=False,
         )
 

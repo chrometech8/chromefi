@@ -53,7 +53,7 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
 
   const [regularQty, setRegularQty] = useState(1)
   const [bundledQty, setBundledQty] = useState<10 | 20>(10)
-  const [distributorQty, setDistributorQty] = useState(user.isDistributor ? 1 : DISTRIBUTOR_ENTRY_QUANTITY)
+  const regularUnitPrice = user.isDistributor ? DISTRIBUTOR_REPEAT_UNIT_PRICE : REGULAR_UNIT_PRICE
 
   const [history, setHistory] = useState<LicensePurchase[] | undefined>()
   const [pendingResult, setPendingResult] = useState<LicensePurchase>()
@@ -112,21 +112,22 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
 
   function lineFor(tier: PurchaseTier): CartLine {
     if (tier === 'regular') {
-      return { tier, label: 'Regular', quantity: regularQty, unitPricePhp: REGULAR_UNIT_PRICE, totalPhp: REGULAR_UNIT_PRICE * regularQty }
+      return {
+        tier,
+        label: 'Regular',
+        quantity: regularQty,
+        unitPricePhp: regularUnitPrice,
+        totalPhp: regularUnitPrice * regularQty,
+      }
     }
     if (tier === 'bundled') {
       const unitPrice = BUNDLED_OPTIONS[bundledQty]
       return { tier, label: `Bundled (${bundledQty} pcs)`, quantity: bundledQty, unitPricePhp: unitPrice, totalPhp: unitPrice * bundledQty }
     }
-    if (user.isDistributor) {
-      return {
-        tier,
-        label: 'Distributor',
-        quantity: distributorQty,
-        unitPricePhp: DISTRIBUTOR_REPEAT_UNIT_PRICE,
-        totalPhp: DISTRIBUTOR_REPEAT_UNIT_PRICE * distributorQty,
-      }
-    }
+    // Distributor tier is only ever offered to an account that isn't a
+    // distributor yet -- once promoted, the Regular card above already
+    // carries the same discounted rate on any quantity, so there's
+    // nothing left for this tier to offer (see pricing.py's own reasoning).
     return {
       tier,
       label: `Distributor (entry, ${DISTRIBUTOR_ENTRY_QUANTITY} pcs)`,
@@ -169,10 +170,14 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Text variant="display">Purchase License</Text>
+      <div className="flex items-center gap-3">
+        <Text variant="display">Purchase License</Text>
+        <Badge tone={user.isDistributor ? 'success' : 'neutral'}>{user.isDistributor ? 'Distributor Account' : 'Regular Account'}</Badge>
+      </div>
       <Text variant="caption" muted>
         Buy license keys for your ChromeFi PisoWifi routers. Paid through Xendit -- keys are issued to your account
         automatically the moment payment is confirmed.
+        {!user.isDistributor && ' Purchase the Distributor package once and every future purchase gets the discounted rate.'}
       </Text>
 
       {polling && (
@@ -193,16 +198,23 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
       )}
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-6 ${user.isDistributor ? 'lg:grid-cols-2' : 'lg:grid-cols-3'}`}>
         <Card padding="lg">
           <div className="flex flex-col gap-4">
-            <div>
+            <div className="flex items-center justify-between">
               <Text variant="title">Regular</Text>
-              <Text variant="caption" muted>
-                Standard license keys, any quantity.
-              </Text>
+              {user.isDistributor && <Badge tone="success">Distributor rate</Badge>}
             </div>
-            <Text variant="display">{formatPeso(REGULAR_UNIT_PRICE)}</Text>
+            <Text variant="caption" muted>
+              Standard license keys, any quantity.
+            </Text>
+            {user.isDistributor && (
+              <Text variant="caption" muted>
+                <span className="text-text line-through">{formatPeso(REGULAR_UNIT_PRICE)}</span> -- your distributor
+                rate applies automatically.
+              </Text>
+            )}
+            <Text variant="display">{formatPeso(regularUnitPrice)}</Text>
             <Text variant="caption" muted>
               per license key
             </Text>
@@ -220,7 +232,7 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
                 className="rounded-md border border-border bg-bg px-3 py-2 text-sm text-text-heading outline-none focus:border-accent"
               />
             </div>
-            <Text variant="body">Total: {formatPeso(REGULAR_UNIT_PRICE * regularQty)}</Text>
+            <Text variant="body">Total: {formatPeso(regularUnitPrice * regularQty)}</Text>
             <div className="flex flex-col gap-2">
               <Button onPress={() => void handleBuyNow('regular')} loading={busyTier === 'regular'}>
                 Buy License
@@ -267,59 +279,31 @@ export function PurchaseLicensePage({ user }: { user: SessionUser }) {
           </div>
         </Card>
 
-        <Card padding="lg">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <Text variant="title">Distributor</Text>
-              {user.isDistributor && <Badge tone="success">Active</Badge>}
+        {!user.isDistributor && (
+          <Card padding="lg">
+            <div className="flex flex-col gap-4">
+              <div>
+                <Text variant="title">Distributor</Text>
+                <Text variant="caption" muted>
+                  One-time entry package. Every purchase after this one -- including through the Regular tier above --
+                  gets the discounted {formatPeso(DISTRIBUTOR_REPEAT_UNIT_PRICE)}/key distributor rate for life.
+                </Text>
+              </div>
+              <Text variant="display">{formatPeso(DISTRIBUTOR_ENTRY_TOTAL)}</Text>
+              <Text variant="caption" muted>
+                one-time -- {DISTRIBUTOR_ENTRY_QUANTITY} license keys
+              </Text>
+              <div className="flex flex-col gap-2">
+                <Button onPress={() => void handleBuyNow('distributor')} loading={busyTier === 'distributor'}>
+                  Buy License
+                </Button>
+                <Button variant="secondary" onPress={() => handleAddToCart('distributor')}>
+                  Add to Cart
+                </Button>
+              </div>
             </div>
-            {user.isDistributor ? (
-              <>
-                <Text variant="caption" muted>
-                  Your discounted distributor rate applies to every purchase.
-                </Text>
-                <Text variant="display">{formatPeso(DISTRIBUTOR_REPEAT_UNIT_PRICE)}</Text>
-                <Text variant="caption" muted>
-                  per license key
-                </Text>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="distributor-qty" className="text-sm font-medium text-text-heading">
-                    Quantity
-                  </label>
-                  <input
-                    id="distributor-qty"
-                    type="number"
-                    min={1}
-                    max={200}
-                    value={distributorQty}
-                    onChange={(event) => setDistributorQty(Math.max(1, Math.min(200, Number(event.target.value) || 1)))}
-                    className="rounded-md border border-border bg-bg px-3 py-2 text-sm text-text-heading outline-none focus:border-accent"
-                  />
-                </div>
-                <Text variant="body">Total: {formatPeso(DISTRIBUTOR_REPEAT_UNIT_PRICE * distributorQty)}</Text>
-              </>
-            ) : (
-              <>
-                <Text variant="caption" muted>
-                  One-time entry package. Every purchase after this one gets the discounted {formatPeso(DISTRIBUTOR_REPEAT_UNIT_PRICE)}
-                  /key distributor rate.
-                </Text>
-                <Text variant="display">{formatPeso(DISTRIBUTOR_ENTRY_TOTAL)}</Text>
-                <Text variant="caption" muted>
-                  one-time -- {DISTRIBUTOR_ENTRY_QUANTITY} license keys
-                </Text>
-              </>
-            )}
-            <div className="flex flex-col gap-2">
-              <Button onPress={() => void handleBuyNow('distributor')} loading={busyTier === 'distributor'}>
-                Buy License
-              </Button>
-              <Button variant="secondary" onPress={() => handleAddToCart('distributor')}>
-                Add to Cart
-              </Button>
-            </div>
-          </div>
-        </Card>
+          </Card>
+        )}
       </div>
 
       <Card padding="lg">
