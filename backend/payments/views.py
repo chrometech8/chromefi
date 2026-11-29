@@ -75,6 +75,11 @@ class XenditWebhookView(APIView):
             # is already recorded to PaymentWebhookEvent by
             # apply_xendit_webhook itself -- a 400 here is just Xendit's
             # own signal to not keep retrying a request that will never
-            # succeed.
-            return Response({"ok": False, "error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            # succeed. str(exc) on a DRF ValidationError renders its raw
+            # ErrorDetail list repr (e.g. "[ErrorDetail(string='...',
+            # code='invalid')]") -- exc.detail unwrapped gives the plain
+            # message Xendit's dashboard actually shows a human.
+            detail = exc.detail
+            message = str(detail[0]) if isinstance(detail, list) and detail else str(detail)
+            return Response({"ok": False, "error": message}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"ok": True, "referenceId": purchase.reference_id, "status": purchase.status})
