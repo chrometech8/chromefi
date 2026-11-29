@@ -50,7 +50,7 @@ function App() {
   // in), so it doesn't wait on or care about the session check below.
   if (authRoute === 'reset-password') {
     return (
-      <div className="centered-shell">
+      <div className="flex flex-1 flex-col">
         <ResetPasswordPage navigate={navigateAuth} />
       </div>
     )
@@ -80,7 +80,7 @@ function App() {
       )
     case 'anonymous':
       return (
-        <div className="centered-shell">
+        <div className="flex flex-1 flex-col">
           {authRoute === 'signup' ? (
             <SignUpPage navigate={navigateAuth} refetch={refetch} />
           ) : authRoute === 'forgot-password' ? (

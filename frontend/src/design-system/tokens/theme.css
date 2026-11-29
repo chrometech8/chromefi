@@ -192,3 +192,30 @@
   --color-accent-bg: rgba(68, 70, 76, 0.1);
   --color-accent-border: rgba(68, 70, 76, 0.5);
 }
+
+/* Sign in/up and password screens use a fixed dark treatment regardless
+   of the signed-out visitor's own stored light/dark preference -- same
+   as GitLab's own sign-in page always being dark. Scoped to this class
+   (applied by AuthCard, not [data-theme]) so it never affects the rest
+   of the app; values mirror the existing dark-theme block above. */
+.auth-dark-scope {
+  --color-text: #9ca3af;
+  --color-text-heading: #f3f4f6;
+  --color-bg: #16171d;
+  --color-canvas: #16171d;
+  --color-border: #2e303a;
+  --color-code-bg: #1f2028;
+  --color-accent: #c084fc;
+  --color-accent-bg: rgba(192, 132, 252, 0.15);
+  --color-accent-border: rgba(192, 132, 252, 0.5);
+  --color-success: #4ade80;
+  --color-success-bg: rgba(74, 222, 128, 0.15);
+  --color-danger: #fb7185;
+  --color-danger-bg: rgba(251, 113, 133, 0.15);
+  --color-warning: #fbbf24;
+  --color-warning-bg: rgba(251, 191, 36, 0.15);
+  background:
+    radial-gradient(ellipse 900px 650px at 85% 95%, rgba(192, 132, 252, 0.16), transparent 60%),
+    radial-gradient(ellipse 700px 550px at 8% 5%, rgba(103, 83, 181, 0.14), transparent 60%),
+    #0e0d13;
+}
