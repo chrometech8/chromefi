@@ -17,6 +17,18 @@ SECRET_KEY = env.str("DJANGO_SECRET_KEY")
 DEBUG = env.bool("DJANGO_DEBUG")
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")
 
+# nginx terminates TLS and proxies to this backend over plain HTTP
+# (frontend/nginx.conf's own `proxy_pass http://backend:8000/...`),
+# forwarding X-Forwarded-Proto so Django can tell the two apart -- but
+# without this setting, Django never trusts that header, so
+# request.is_secure() (and therefore request.build_absolute_uri(), used
+# by downloads.serializers.build_file_url) always sees a plain HTTP
+# connection and builds http:// URLs even on an https:// site. Harmless
+# until something actually calls build_absolute_uri() -- which nothing
+# did until the firmware-download proxy endpoint was added, at which
+# point every download link silently became http:// and stopped working.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 # Discrete fields rather than one DATABASE_URL string -- a password needing a
 # character like @ or / never has to be URL-encoded, and rotating it touches
 # one line instead of reconstructing the whole string.
