@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Badge, Button, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../api.ts'
+import { BulkTransferPanel } from './BulkTransferPanel.tsx'
 import { TransferPanel } from './TransferPanel.tsx'
 import { formatDateTimePHT, LICENSE_STATUSES, type License, type LicenseStatus } from './types.ts'
 
@@ -19,6 +20,8 @@ export function LicensesPage() {
   const [generateError, setGenerateError] = useState<string>()
   const [busyId, setBusyId] = useState<number | null>(null)
   const [transferTarget, setTransferTarget] = useState<License | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [bulkTransferring, setBulkTransferring] = useState(false)
 
   function load() {
     apiGet('/licenses/')
@@ -64,7 +67,48 @@ export function LicensesPage() {
     if (response?.ok || response?.status === 204) load()
   }
 
+  // Same eligibility as the single Transfer button below -- a license that
+  // can't be transferred one at a time can't be bulk-transferred either.
+  function isSelectable(l: License) {
+    return l.status === 'active' && !l.hasPendingTransfer
+  }
+
+  function toggleSelected(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const selectedLicenses = (licenses ?? []).filter((l) => selectedIds.has(l.id))
+  const selectableLicenses = (licenses ?? []).filter(isSelectable)
+  const allSelectableSelected =
+    selectableLicenses.length > 0 && selectableLicenses.every((l) => selectedIds.has(l.id))
+
   const columns: TableColumn<License>[] = [
+    {
+      key: 'select',
+      header: 'Select',
+      srOnly: true,
+      render: (l) => (
+        <input
+          type="checkbox"
+          checked={selectedIds.has(l.id)}
+          disabled={!isSelectable(l)}
+          onChange={() => toggleSelected(l.id)}
+          title={
+            l.hasPendingTransfer
+              ? 'A transfer is already pending for this license.'
+              : l.status !== 'active'
+                ? `This license is ${l.status} and can't be transferred. Set it back to active first.`
+                : undefined
+          }
+          className="h-4 w-4"
+        />
+      ),
+    },
     {
       key: 'ownerEmail',
       header: 'Owner',
@@ -175,11 +219,52 @@ export function LicensesPage() {
         />
       )}
 
+      {bulkTransferring && selectedLicenses.length > 0 && (
+        <BulkTransferPanel
+          licenses={selectedLicenses}
+          onCancel={() => setBulkTransferring(false)}
+          onDone={() => {
+            setBulkTransferring(false)
+            setSelectedIds(new Set())
+            load()
+          }}
+        />
+      )}
+
       {error && <Alert tone="danger">Could not load licenses ({error}).</Alert>}
       {!licenses && !error && <Spinner fullPage />}
 
       {licenses && (
         <Card>
+          <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-3">
+            <label className="flex items-center gap-2 text-sm text-text-heading">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={allSelectableSelected}
+                disabled={selectableLicenses.length === 0}
+                onChange={() =>
+                  setSelectedIds(allSelectableSelected ? new Set() : new Set(selectableLicenses.map((l) => l.id)))
+                }
+              />
+              Select all transferable
+            </label>
+            <div className="flex items-center gap-3">
+              {selectedIds.size > 0 && (
+                <Text variant="caption" muted>
+                  {selectedIds.size} selected
+                </Text>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={selectedIds.size === 0}
+                onPress={() => setBulkTransferring(true)}
+              >
+                Bulk Transfer
+              </Button>
+            </div>
+          </div>
           <Table columns={columns} rows={licenses} getRowKey={(l) => String(l.id)} emptyMessage="No licenses yet." />
         </Card>
       )}

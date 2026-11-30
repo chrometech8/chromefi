@@ -22,6 +22,7 @@ from licenses.models import (
 from licenses.serializers import (
     DeviceTrialSeenSerializer,
     LicenseActivateSerializer,
+    LicenseBulkTransferSerializer,
     LicenseGenerateSerializer,
     LicenseOfferWriteSerializer,
     LicenseStatusUpdateSerializer,
@@ -45,6 +46,7 @@ from licenses.services import (
     TransferAlreadyPending,
     accept_transfer_offer,
     activate_license,
+    bulk_transfer_licenses,
     create_transfer_offer,
     decline_transfer_offer,
     generate_licenses,
@@ -251,6 +253,51 @@ class LicenseTransferView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
         return Response(serialize_transfer_offer(offer), status=status.HTTP_201_CREATED)
+
+
+class LicenseBulkTransferView(APIView):
+    """Admin-only bulk variant of LicenseTransferView: reassigns many
+    licenses to one target user in one call. Unlike the single-license
+    Transfer button, this moves ownership immediately rather than creating
+    a LicenseTransferOffer per license -- requiring the recipient to accept
+    dozens of individual offers would defeat the point of doing this in
+    bulk. A license that can't be transferred (wrong status, already
+    belongs to the target, or a stale id) is skipped rather than failing
+    the whole request; the response lists what actually happened to each
+    one so the admin can see and retry just those."""
+
+    permission_classes = (IsAdmin,)
+
+    def post(self, request):
+        body = LicenseBulkTransferSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            to_user = User.objects.get(pk=body.validated_data["owner_id"])
+        except User.DoesNotExist:
+            return Response({"detail": "No such user."}, status=status.HTTP_404_NOT_FOUND)
+
+        succeeded, failures = bulk_transfer_licenses(
+            license_ids=body.validated_data["license_ids"],
+            to_user=to_user,
+            performed_by=request.user,
+            note=body.validated_data.get("note", ""),
+        )
+        if succeeded:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.LICENSE_TRANSFERRED,
+                target_label=f"{len(succeeded)} license(s) -> {to_user.email}",
+                detail="\n".join(
+                    f"{lic.license_key}: {from_label} -> {to_user.email}"
+                    for lic, from_label in succeeded
+                ),
+            )
+        return Response(
+            {
+                "transferred": [serialize_license(lic) for lic, _ in succeeded],
+                "failed": failures,
+            }
+        )
 
 
 class MyTransferOffersView(APIView):

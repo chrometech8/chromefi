@@ -209,6 +209,72 @@ def assign_license_owner(
 
 
 @transaction.atomic
+def bulk_transfer_licenses(
+    *, license_ids: list[int], to_user: User, performed_by: User, note: str = ""
+) -> tuple[list[tuple[License, str]], list[dict]]:
+    """Admin bulk action (e.g. handing a batch of keys to a distributor) --
+    unlike create_transfer_offer/accept_transfer_offer, this reassigns
+    ownership immediately with no recipient Accept step, since making an
+    admin wait on N individual accepts would defeat the point of doing this
+    in bulk. Still calls assign_license_owner for each one (same as a single
+    accepted transfer), so one LicenseTransferLog row is written per
+    license and the existing License Transfer Logs page stays accurate.
+
+    Skips (rather than aborts the whole batch for) any id that doesn't
+    exist, isn't transferable, or already belongs to to_user -- one bad row
+    in a large selection shouldn't block the rest. select_for_update locks
+    every row up front so a concurrent transfer of the same license can't
+    race this one.
+
+    Returns (succeeded, failures): succeeded is a list of
+    (License, from_label) pairs (from_label captured before reassignment,
+    for the caller's own activity-log detail line); failures is a list of
+    {"license_id", "license_key", "reason"} dicts."""
+    succeeded: list[tuple[License, str]] = []
+    failures: list[dict] = []
+
+    by_id = {
+        lic.pk: lic
+        for lic in License.objects.select_for_update().filter(pk__in=license_ids)
+    }
+    for license_id in license_ids:
+        license_obj = by_id.get(license_id)
+        if license_obj is None:
+            failures.append({"license_id": license_id, "license_key": None, "reason": "not_found"})
+            continue
+        if license_obj.status in UNUSABLE_STATUSES:
+            failures.append(
+                {
+                    "license_id": license_id,
+                    "license_key": license_obj.license_key,
+                    "reason": license_obj.status,
+                }
+            )
+            continue
+        if license_obj.owner_id == to_user.id:
+            failures.append(
+                {
+                    "license_id": license_id,
+                    "license_key": license_obj.license_key,
+                    "reason": "same_owner",
+                }
+            )
+            continue
+
+        from_label = license_obj.owner.email if license_obj.owner_id else "Unassigned"
+        assign_license_owner(
+            license_obj=license_obj,
+            owner=to_user,
+            performed_by_email=performed_by.email,
+            initiated_by=performed_by,
+            note=note,
+        )
+        succeeded.append((license_obj, from_label))
+
+    return succeeded, failures
+
+
+@transaction.atomic
 def create_transfer_offer(
     *, license_obj: License, to_user: User, created_by: User, note: str = ""
 ) -> LicenseTransferOffer:

@@ -92,6 +92,14 @@ class LicenseTransferSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=255, required=False, allow_blank=True)
 
 
+class LicenseBulkTransferSerializer(serializers.Serializer):
+    license_ids = serializers.ListField(
+        child=serializers.IntegerField(), min_length=1, max_length=500
+    )
+    owner_id = serializers.IntegerField()
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True)
+
+
 def serialize_transfer_log(log: LicenseTransferLog) -> dict:
     return {
         "id": log.id,
