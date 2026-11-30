@@ -1,5 +1,6 @@
 from django.contrib.auth import authenticate, login, logout
 from django.middleware.csrf import get_token
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import status
@@ -13,8 +14,6 @@ from accounts.mailer import (
     send_set_password_invite_email,
     send_signup_welcome_email,
 )
-from django.utils import timezone
-
 from accounts.models import Role, User
 from accounts.password_reset import build_reset_url, resolve_user_from_reset_link
 from accounts.permissions import IsAdmin
@@ -442,11 +441,17 @@ class MemberImpersonateView(APIView):
         except User.DoesNotExist:
             return Response(status=status.HTTP_404_NOT_FOUND)
         if target.pk == request.user.pk:
-            return Response({"detail": "You're already signed in as yourself."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "You're already signed in as yourself."}, status=status.HTTP_400_BAD_REQUEST
+            )
         if target.role == Role.ADMIN:
-            return Response({"detail": "Can't impersonate another admin."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Can't impersonate another admin."}, status=status.HTTP_400_BAD_REQUEST
+            )
         if not target.is_active:
-            return Response({"detail": "Can't log in as a blocked account."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Can't log in as a blocked account."}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         admin = request.user
         login(request, target)
@@ -472,13 +477,17 @@ class StopImpersonatingView(APIView):
     def post(self, request):
         admin_id = request.session.get(IMPERSONATOR_SESSION_KEY)
         if not admin_id:
-            return Response({"detail": "Not currently impersonating anyone."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Not currently impersonating anyone."}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         try:
             admin = User.objects.get(pk=admin_id, role=Role.ADMIN)
         except User.DoesNotExist:
             request.session.pop(IMPERSONATOR_SESSION_KEY, None)
-            return Response({"detail": "Original admin account no longer exists."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Original admin account no longer exists."}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         # No need to pop IMPERSONATOR_SESSION_KEY first -- login() below
         # flushes the whole session anyway, switching from the member's
@@ -486,5 +495,7 @@ class StopImpersonatingView(APIView):
         # on why that happens).
         impersonated_label = request.user.email
         login(request, admin)
-        log_activity(actor=admin, verb=ActivityVerb.MEMBER_IMPERSONATION_ENDED, target_label=impersonated_label)
+        log_activity(
+            actor=admin, verb=ActivityVerb.MEMBER_IMPERSONATION_ENDED, target_label=impersonated_label
+        )
         return Response({"status": "authenticated", "user": serialize_user(admin)})
