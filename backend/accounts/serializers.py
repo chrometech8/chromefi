@@ -11,6 +11,7 @@ def serialize_member(user: User) -> dict:
         "role": user.role,
         "isActive": user.is_active,
         "hasSetPassword": user.has_usable_password(),
+        "isDistributor": user.is_distributor,
     }
 
 
@@ -26,6 +27,10 @@ class MemberRoleUpdateSerializer(serializers.Serializer):
 
 class MemberStatusUpdateSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
+
+
+class MemberDistributorUpdateSerializer(serializers.Serializer):
+    is_distributor = serializers.BooleanField()
 
 
 class SignupSerializer(serializers.Serializer):

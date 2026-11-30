@@ -9,4 +9,13 @@ export type Member = {
   role: Role
   isActive: boolean
   hasSetPassword: boolean
+  isDistributor: boolean
+}
+
+export type MemberLicenseStats = {
+  licenseAvailable: number
+  licenseUsed: number
+  totalMachinesActive: number
+  trialMachinesActivated: number
+  trialMachinesExpired: number
 }

@@ -13,11 +13,14 @@ from accounts.mailer import (
     send_set_password_invite_email,
     send_signup_welcome_email,
 )
+from django.utils import timezone
+
 from accounts.models import Role, User
 from accounts.password_reset import build_reset_url, resolve_user_from_reset_link
 from accounts.permissions import IsAdmin
 from accounts.serializers import (
     LoginSerializer,
+    MemberDistributorUpdateSerializer,
     MemberRoleUpdateSerializer,
     MemberStatusUpdateSerializer,
     MemberWriteSerializer,
@@ -38,6 +41,14 @@ from accounts.services import (
 )
 from activity_log.models import ActivityVerb
 from activity_log.services import log_activity
+from licenses.models import TRIAL_DURATION, DeviceTrialRecord, License, LicenseStatus
+
+# Session key stashing the real admin's user id while that admin's session
+# is "being" a member (see MemberImpersonateView/StopImpersonationView).
+# django.contrib.auth.login() cycles the session key (new cookie value, to
+# block session-fixation) but keeps the session's own stored data across
+# that cycle, so this survives both the start and the eventual return.
+IMPERSONATOR_SESSION_KEY = "impersonator_id"
 
 # A long-lived session when "remember this device" is checked at login;
 # otherwise the session cookie expires when the browser closes (Django's
@@ -55,7 +66,15 @@ class SessionView(APIView):
     def get(self, request):
         get_token(request)
         if request.user.is_authenticated:
-            return Response({"status": "authenticated", "user": serialize_user(request.user)})
+            impersonator_id = request.session.get(IMPERSONATOR_SESSION_KEY)
+            impersonator = User.objects.filter(pk=impersonator_id).first() if impersonator_id else None
+            return Response(
+                {
+                    "status": "authenticated",
+                    "user": serialize_user(request.user),
+                    "impersonatedBy": impersonator.email if impersonator else None,
+                }
+            )
         return Response({"status": "anonymous"})
 
 
@@ -112,6 +131,10 @@ class LoginView(APIView):
             request.session.set_expiry(REMEMBERED_SESSION_AGE_SECONDS)
         else:
             request.session.set_expiry(0)  # expires when the browser closes
+        # A fresh, explicit sign-in always starts as that account itself --
+        # clears any stale impersonation stash left over from a session that
+        # logged in again without going through "Return to admin" first.
+        request.session.pop(IMPERSONATOR_SESSION_KEY, None)
 
         return Response({"status": "authenticated", "user": serialize_user(user)})
 
@@ -319,3 +342,149 @@ class MemberStatusView(APIView):
             target_label=target.email,
         )
         return Response(serialize_member(target))
+
+
+class MemberDistributorView(APIView):
+    """Manually grants/revokes distributor pricing status. The same
+    is_distributor field is normally flipped on automatically the first
+    time someone buys a Distributor-tier license (payments.services), but
+    an admin may need to grant it directly (e.g. a reseller arrangement
+    made outside a purchase) or revoke it. Its own endpoint, same as
+    MemberStatusView's block/unblock, since it's an independent axis from
+    role."""
+
+    permission_classes = (IsAdmin,)
+
+    def patch(self, request, pk):
+        try:
+            target = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        body = MemberDistributorUpdateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        is_distributor = body.validated_data["is_distributor"]
+
+        if target.is_distributor != is_distributor:
+            target.is_distributor = is_distributor
+            target.save(update_fields=["is_distributor"])
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.MEMBER_DISTRIBUTOR_CHANGED,
+                target_label=target.email,
+                detail="Promoted to distributor" if is_distributor else "Distributor status revoked",
+            )
+        return Response(serialize_member(target))
+
+
+class MemberLicenseStatsView(APIView):
+    """Backs the Members page's per-row expandable stats. License counts
+    come straight from this member's own License rows. DeviceTrialRecord
+    (the on-device 3-day trial before a license is activated) has no user
+    link at all -- a device is anonymous until it actually activates a
+    license under some account -- so "trial machines" here is necessarily
+    limited to devices that already activated one of THIS member's
+    licenses, split by whether their original trial window (matched by
+    MAC) has since lapsed. A device still anonymously mid-trial, with no
+    license yet, can't be attributed to anyone and isn't counted here."""
+
+    permission_classes = (IsAdmin,)
+
+    def get(self, request, pk):
+        try:
+            target = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+
+        licenses = License.objects.filter(owner=target)
+        device_ids = [lic.device_id for lic in licenses if lic.device_id]
+        now = timezone.now()
+        trial_activated = 0
+        trial_expired = 0
+        for record in DeviceTrialRecord.objects.filter(device_mac__in=device_ids):
+            if now >= record.trial_started_at + TRIAL_DURATION:
+                trial_expired += 1
+            else:
+                trial_activated += 1
+
+        return Response(
+            {
+                "licenseAvailable": licenses.filter(device_id="").count(),
+                "licenseUsed": licenses.exclude(device_id="").count(),
+                "totalMachinesActive": licenses.filter(status=LicenseStatus.ACTIVE)
+                .exclude(device_id="")
+                .count(),
+                "trialMachinesActivated": trial_activated,
+                "trialMachinesExpired": trial_expired,
+            }
+        )
+
+
+class MemberImpersonateView(APIView):
+    """Admin-only "Login as user": swaps this admin's own session to be
+    signed in as the target member, after stashing the admin's own id so
+    StopImpersonatingView can switch back later. Restricted to an active,
+    non-admin target -- this is for looking at a member's account the way
+    they see it (support/debugging), not an admin-to-admin tool, and a
+    blocked account's session would just be ended on its very next request
+    anyway (accounts.middleware.EnforceActiveUserMiddleware)."""
+
+    permission_classes = (IsAdmin,)
+
+    def post(self, request, pk):
+        if request.session.get(IMPERSONATOR_SESSION_KEY):
+            return Response(
+                {"detail": "Return to your own account before impersonating someone else."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        try:
+            target = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if target.pk == request.user.pk:
+            return Response({"detail": "You're already signed in as yourself."}, status=status.HTTP_400_BAD_REQUEST)
+        if target.role == Role.ADMIN:
+            return Response({"detail": "Can't impersonate another admin."}, status=status.HTTP_400_BAD_REQUEST)
+        if not target.is_active:
+            return Response({"detail": "Can't log in as a blocked account."}, status=status.HTTP_400_BAD_REQUEST)
+
+        admin = request.user
+        login(request, target)
+        # Must be set AFTER login(), not before: switching the session from
+        # one already-authenticated user to a *different* one makes
+        # django.contrib.auth.login() flush the whole session (not just
+        # cycle its key, which is all it does from an anonymous session) to
+        # avoid leaking the old user's session data to the new one -- a key
+        # stashed beforehand would just be wiped out along with it.
+        request.session[IMPERSONATOR_SESSION_KEY] = admin.pk
+        log_activity(actor=admin, verb=ActivityVerb.MEMBER_IMPERSONATION_STARTED, target_label=target.email)
+        return Response({"status": "authenticated", "user": serialize_user(target)})
+
+
+class StopImpersonatingView(APIView):
+    """"Return to admin" -- only meaningful while IMPERSONATOR_SESSION_KEY
+    is actually set, so this is gated on being signed in at all
+    (IsAuthenticated), not IsAdmin: the whole point is that request.user is
+    currently the impersonated member, who would fail an IsAdmin check."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request):
+        admin_id = request.session.get(IMPERSONATOR_SESSION_KEY)
+        if not admin_id:
+            return Response({"detail": "Not currently impersonating anyone."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            admin = User.objects.get(pk=admin_id, role=Role.ADMIN)
+        except User.DoesNotExist:
+            request.session.pop(IMPERSONATOR_SESSION_KEY, None)
+            return Response({"detail": "Original admin account no longer exists."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # No need to pop IMPERSONATOR_SESSION_KEY first -- login() below
+        # flushes the whole session anyway, switching from the member's
+        # session to the admin's (see MemberImpersonateView's own comment
+        # on why that happens).
+        impersonated_label = request.user.email
+        login(request, admin)
+        log_activity(actor=admin, verb=ActivityVerb.MEMBER_IMPERSONATION_ENDED, target_label=impersonated_label)
+        return Response({"status": "authenticated", "user": serialize_user(admin)})

@@ -9,7 +9,10 @@ export type AuthSession =
   | { status: 'loading' }
   | { status: 'unreachable'; message: string }
   | { status: 'anonymous' }
-  | { status: 'authenticated'; user: SessionUser }
+  // impersonatedBy is the admin's own email while this session is "being"
+  // a member (accounts.views.MemberImpersonateView) -- null the rest of
+  // the time.
+  | { status: 'authenticated'; user: SessionUser; impersonatedBy: string | null }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -30,7 +33,13 @@ function parseUser(value: unknown): SessionUser {
 function parseSession(body: unknown): Extract<AuthSession, { status: 'anonymous' | 'authenticated' }> {
   if (isRecord(body)) {
     if (body.status === 'anonymous') return { status: 'anonymous' }
-    if (body.status === 'authenticated') return { status: 'authenticated', user: parseUser(body.user) }
+    if (body.status === 'authenticated') {
+      return {
+        status: 'authenticated',
+        user: parseUser(body.user),
+        impersonatedBy: typeof body.impersonatedBy === 'string' ? body.impersonatedBy : null,
+      }
+    }
   }
   throw new Error('Session response has an unexpected shape')
 }

@@ -48,6 +48,7 @@ function App() {
   const [view, navigateView] = useViewRoute()
   const [signingOut, setSigningOut] = useState(false)
   const [signOutFailed, setSignOutFailed] = useState(false)
+  const [stoppingImpersonation, setStoppingImpersonation] = useState(false)
 
   async function signOut() {
     setSigningOut(true)
@@ -59,6 +60,13 @@ function App() {
     }
     setSigningOut(false)
     setSignOutFailed(true)
+  }
+
+  async function stopImpersonating() {
+    setStoppingImpersonation(true)
+    await apiPost('/auth/stop-impersonating/').catch(() => null)
+    setStoppingImpersonation(false)
+    refetch()
   }
 
   // Reachable regardless of session state -- it's a self-contained,
@@ -152,7 +160,7 @@ function App() {
         machines: <MachinesPage />,
         'machines-active': <MachinesActivePage />,
         'machines-trial': <MachinesTrialPage />,
-        members: <MembersPage />,
+        members: <MembersPage currentUserEmail={session.user.email} onImpersonated={refetch} />,
         settings: <SettingsPage user={session.user} />,
         'images-comfast-ew71': <ImagesPage deviceModel="comfast_ew71" />,
         'downloads-comfast-ew71': <DownloadsPage deviceModel="comfast_ew71" />,
@@ -163,7 +171,16 @@ function App() {
       }
 
       return (
-        <AppShell view={activeView} onNavigate={navigateView} user={session.user} signingOut={signingOut} onSignOut={() => void signOut()}>
+        <AppShell
+          view={activeView}
+          onNavigate={navigateView}
+          user={session.user}
+          signingOut={signingOut}
+          onSignOut={() => void signOut()}
+          impersonatedBy={session.impersonatedBy}
+          stoppingImpersonation={stoppingImpersonation}
+          onStopImpersonating={() => void stopImpersonating()}
+        >
           {signOutFailed && (
             <div className="px-6 pt-4">
               <Alert tone="danger">Sign-out did not complete. Please try again.</Alert>

@@ -20,6 +20,9 @@ class ActivityVerb(models.TextChoices):
     MEMBER_ROLE_CHANGED = "member_role_changed", "Member role changed"
     MEMBER_BLOCKED = "member_blocked", "Member blocked"
     MEMBER_UNBLOCKED = "member_unblocked", "Member unblocked"
+    MEMBER_DISTRIBUTOR_CHANGED = "member_distributor_changed", "Member distributor status changed"
+    MEMBER_IMPERSONATION_STARTED = "member_impersonation_started", "Admin started impersonating member"
+    MEMBER_IMPERSONATION_ENDED = "member_impersonation_ended", "Admin stopped impersonating member"
     FIRMWARE_PUBLISHED = "firmware_published", "Firmware published"
 
 
