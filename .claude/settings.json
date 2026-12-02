@@ -1,0 +1,12 @@
+{
+  "model": "opus",
+  "permissions": {
+    "deny": [
+      "Bash(python manage.py flush*)",
+      "Bash(python manage.py migrate * zero)",
+      "Bash(docker compose down -v*)",
+      "Bash(git push --force*)",
+      "Bash(git reset --hard*)"
+    ]
+  }
+}
