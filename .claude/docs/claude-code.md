@@ -8,6 +8,8 @@ Match the rigor to the decision, not every task to the same process. A design or
 
 **Verify before reporting done.** Lint passing is not verification. For a backend change, exercise the actual endpoint (Django test client or `curl` against `runserver`) and check the response and side effects. For a frontend change, run `npm run lint` and `npm run build`, and for anything visual, look at it in the browser.
 
+**Skills** (`.claude/skills/`): `run-local` starts the stack and opens the app, `verify-backend` checks endpoints through a throwaway SQLite harness, `pre-push` reproduces CI locally. Use them instead of rediscovering those steps.
+
 **Git.** The user pulls and pushes; don't push from the session. Never run a destructive git command (`reset --hard`, `checkout -- .`, `clean -fd`, force-push) unless explicitly asked. Never put a secret value (tokens, passwords, shared secrets) in a commit message, a doc, or any output sent to an external service.
 
 `.claude/settings.local.json` is personal and gitignored. A contributor's own personal tooling or preferences don't belong in this directory.
