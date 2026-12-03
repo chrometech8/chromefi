@@ -80,6 +80,21 @@ class License(models.Model):
     # the latest published router image to flag machines that need an
     # update (licenses.services.firmware_update_available).
     firmware_version = models.CharField(max_length=50, blank=True, default="")
+    # The router's own heartbeat (licenses.services.record_heartbeat), every
+    # few minutes from firmware new enough to send one: when it last
+    # reported, and what it reported (uptime, load, memory, WAN, clients...;
+    # see serializers.DeviceStatusSerializer for the fields). Null / empty
+    # for routers on older firmware, which also means no remote updates.
+    last_heartbeat_at = models.DateTimeField(null=True, blank=True)
+    device_status = models.JSONField(default=dict, blank=True)
+    # Remote "Update now" (licenses.services.request_firmware_update): the
+    # version asked for, when, and when the router was told. Cleared once
+    # the router reports that version or fails; update_error keeps why the
+    # last attempt failed.
+    update_target_version = models.CharField(max_length=50, blank=True, default="")
+    update_requested_at = models.DateTimeField(null=True, blank=True)
+    update_sent_at = models.DateTimeField(null=True, blank=True)
+    update_error = models.CharField(max_length=200, blank=True, default="")
     notes = models.TextField(blank=True)
 
     class Meta:

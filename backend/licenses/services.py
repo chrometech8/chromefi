@@ -425,3 +425,151 @@ def record_device_trial_seen(
     if changed:
         record.save(update_fields=changed)
     return record.trial_started_at
+
+
+# --- Router heartbeat, status report and remote "Update now" ---------------
+
+# The router's heartbeat (firmware's heartbeat.sh) runs every 2 minutes; a
+# machine that hasn't sent one for a few of those is shown as offline.
+HEARTBEAT_INTERVAL = datetime.timedelta(minutes=2)
+OFFLINE_AFTER = datetime.timedelta(minutes=7)
+# A router that was told to update but still reports the old version this
+# long afterwards didn't make it (download failed after its last heartbeat,
+# flash rejected, power cut...). Download + flash + reboot takes ~5 minutes.
+UPDATE_TIMEOUT = datetime.timedelta(minutes=30)
+
+
+class RemoteUpdateUnavailable(Exception):
+    """The machine can't be sent an update right now; str() says why."""
+
+
+class UpdateAlreadySent(Exception):
+    pass
+
+
+def machine_online(license_obj: License, *, now: datetime.datetime | None = None) -> bool:
+    if license_obj.last_heartbeat_at is None:
+        return False
+    return (now or timezone.now()) - license_obj.last_heartbeat_at <= OFFLINE_AFTER
+
+
+def remote_update_state(license_obj: License) -> str:
+    """'idle', 'requested' (waiting for the router's next heartbeat) or
+    'sent' (the router has been told and is updating)."""
+    if license_obj.update_requested_at is None:
+        return "idle"
+    return "sent" if license_obj.update_sent_at else "requested"
+
+
+def _clear_update_request(license_obj: License, *, error: str = "") -> None:
+    license_obj.update_target_version = ""
+    license_obj.update_requested_at = None
+    license_obj.update_sent_at = None
+    license_obj.update_error = error[:200]
+
+
+_UPDATE_FIELDS = ["update_target_version", "update_requested_at", "update_sent_at", "update_error"]
+
+
+@transaction.atomic
+def request_firmware_update(*, license_obj: License) -> tuple[License, bool]:
+    """Owner/admin pressed "Update now". Queues an update to the latest
+    published router firmware; the router picks it up on its next heartbeat
+    and runs its own, unchanged update path (it fetches the image from its
+    fixed update URL itself -- nothing here can point it anywhere else).
+    Returns (license, newly_requested)."""
+    license_obj = License.objects.select_for_update().get(pk=license_obj.pk)
+    if not license_obj.device_id:
+        raise RemoteUpdateUnavailable("No machine is using this license.")
+    if not is_license_usable(license_obj):
+        raise RemoteUpdateUnavailable("This license isn't active.")
+    if license_obj.last_heartbeat_at is None:
+        raise RemoteUpdateUnavailable(
+            "This machine's firmware can't take remote updates yet. Update it once from the router's "
+            "admin page (System → Firmware Update)."
+        )
+    latest = latest_router_firmware_version()
+    if not latest:
+        raise RemoteUpdateUnavailable("No router firmware is published yet.")
+    if firmware_update_available(license_obj.firmware_version, latest) is not True:
+        raise RemoteUpdateUnavailable("This machine is already up to date.")
+    if license_obj.update_requested_at is not None:
+        return license_obj, False
+
+    license_obj.update_target_version = latest
+    license_obj.update_requested_at = timezone.now()
+    license_obj.update_sent_at = None
+    license_obj.update_error = ""
+    license_obj.save(update_fields=_UPDATE_FIELDS)
+    return license_obj, True
+
+
+@transaction.atomic
+def cancel_firmware_update(*, license_obj: License) -> License:
+    """Withdraws a request the router hasn't picked up yet."""
+    license_obj = License.objects.select_for_update().get(pk=license_obj.pk)
+    if license_obj.update_sent_at is not None:
+        raise UpdateAlreadySent
+    _clear_update_request(license_obj)
+    license_obj.save(update_fields=_UPDATE_FIELDS)
+    return license_obj
+
+
+@transaction.atomic
+def record_heartbeat(
+    *,
+    license_key: str,
+    device_id: str,
+    firmware_version: str = "",
+    status: dict | None = None,
+    update_error: str = "",
+) -> str:
+    """The router's periodic heartbeat: stores its status report and
+    returns the firmware version it should update to now, or "" for
+    nothing to do. Authenticated like validate_license, by the license_key
+    + device_id pair; never reveals which of the two didn't match.
+
+    An update is handed out once (update_sent_at), then settled by later
+    heartbeats: done when the router reports the target version, failed
+    when it reports an error or is still on the old one after
+    UPDATE_TIMEOUT. It's never re-sent by itself, so a router whose update
+    keeps failing can't end up in a reflash loop."""
+    try:
+        license_obj = License.objects.select_for_update().get(license_key=license_key)
+    except License.DoesNotExist:
+        raise LicenseNotFound from None
+    if license_obj.device_id != device_id:
+        raise LicenseNotFound
+
+    now = timezone.now()
+    license_obj.last_heartbeat_at = now
+    if status is not None:
+        license_obj.device_status = status
+    if firmware_version:
+        license_obj.firmware_version = firmware_version
+
+    command = ""
+    target = license_obj.update_target_version
+    if license_obj.update_requested_at is not None:
+        if firmware_update_available(license_obj.firmware_version, target) is False:
+            _clear_update_request(license_obj)  # updated: done
+        elif update_error and license_obj.update_sent_at is not None:
+            _clear_update_request(license_obj, error=update_error)
+        elif license_obj.update_sent_at is None:
+            if is_license_usable(license_obj):
+                license_obj.update_sent_at = now
+                command = target
+            else:
+                _clear_update_request(license_obj, error="The license stopped being active.")
+        elif now - license_obj.update_sent_at > UPDATE_TIMEOUT:
+            version = license_obj.firmware_version
+            current = f"v{version}" if version else "the old version"
+            _clear_update_request(
+                license_obj,
+                error=f"The router didn't finish updating to v{target}; it's still on {current}.",
+            )
+
+    license_obj.save(
+        update_fields=["last_heartbeat_at", "device_status", "firmware_version", *_UPDATE_FIELDS]
+    )
+    return command

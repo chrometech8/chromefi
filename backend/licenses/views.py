@@ -21,6 +21,7 @@ from licenses.models import (
 )
 from licenses.serializers import (
     DeviceTrialSeenSerializer,
+    HeartbeatSerializer,
     LicenseActivateSerializer,
     LicenseBulkTransferSerializer,
     LicenseGenerateSerializer,
@@ -42,18 +43,23 @@ from licenses.services import (
     LicenseNotTransferable,
     NotYourOffer,
     OfferNotPending,
+    RemoteUpdateUnavailable,
     SameOwnerTransfer,
     TransferAlreadyPending,
+    UpdateAlreadySent,
     accept_transfer_offer,
     activate_license,
     bulk_transfer_licenses,
+    cancel_firmware_update,
     create_transfer_offer,
     decline_transfer_offer,
     generate_licenses,
     is_license_usable,
     latest_router_firmware_version,
     record_device_trial_seen,
+    record_heartbeat,
     release_license_device,
+    request_firmware_update,
     set_license_status,
     validate_license,
 )
@@ -399,6 +405,51 @@ class LicenseRevokeDeviceView(APIView):
         return Response(serialize_license(license_obj))
 
 
+class LicenseFirmwareUpdateView(APIView):
+    """"Update now" on the Machines pages (owner, or any admin): POST
+    queues an update to the latest published router firmware, which the
+    router picks up on its next heartbeat; DELETE withdraws it while the
+    router hasn't picked it up yet. See licenses.services.
+    request_firmware_update."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def _license(self, request, pk) -> License | None:
+        license_obj = License.objects.select_related("owner").filter(pk=pk).first()
+        if license_obj is None or not _owns_or_admin(request, license_obj):
+            return None
+        return license_obj
+
+    def post(self, request, pk):
+        license_obj = self._license(request, pk)
+        if license_obj is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        try:
+            license_obj, newly_requested = request_firmware_update(license_obj=license_obj)
+        except RemoteUpdateUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if newly_requested:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.FIRMWARE_UPDATE_REQUESTED,
+                target_label=license_obj.license_key,
+                detail=f"Update of {license_obj.device_id} to v{license_obj.update_target_version}",
+            )
+        return Response(serialize_license(license_obj))
+
+    def delete(self, request, pk):
+        license_obj = self._license(request, pk)
+        if license_obj is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        try:
+            license_obj = cancel_firmware_update(license_obj=license_obj)
+        except UpdateAlreadySent:
+            return Response(
+                {"detail": "The router has already started updating."}, status=status.HTTP_409_CONFLICT
+            )
+        return Response(serialize_license(license_obj))
+
+
 class LicenseTransferLogListView(APIView):
     """Admins see every completed transfer (fleet-wide audit trail). A
     member sees only the ones involving their own account, either side --
@@ -481,6 +532,25 @@ class LicenseValidateView(APIView):
                 "expiresAt": license_obj.expires_at.isoformat() if license_obj.expires_at else None,
             }
         )
+
+
+class HeartbeatView(APIView):
+    """Called by the router itself every 2 minutes (firmware's
+    heartbeat.sh): reports its status and gets back any pending command --
+    today only "update to version X", which the router carries out with
+    its own update path. Authenticated by the license_key + device_id pair,
+    like LicenseValidateView."""
+
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        body = HeartbeatSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            update_to = record_heartbeat(**body.validated_data)
+        except LicenseNotFound:
+            return Response({"reason": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"update": {"version": update_to} if update_to else None})
 
 
 class DeviceTrialSeenView(APIView):

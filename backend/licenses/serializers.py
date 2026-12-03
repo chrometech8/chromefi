@@ -11,7 +11,12 @@ from licenses.models import (
     LicenseTransferOffer,
     TransferOfferStatus,
 )
-from licenses.services import firmware_update_available, latest_router_firmware_version
+from licenses.services import (
+    firmware_update_available,
+    latest_router_firmware_version,
+    machine_online,
+    remote_update_state,
+)
 
 
 def _firmware_fields(firmware_version: str, latest_firmware: str) -> dict:
@@ -49,7 +54,51 @@ def serialize_license(license_obj: License, *, latest_firmware: str | None = Non
             license_obj.last_validated_at.isoformat() if license_obj.last_validated_at else None
         ),
         **_firmware_fields(license_obj.firmware_version, latest_firmware),
+        **_machine_fields(license_obj),
         "notes": license_obj.notes,
+    }
+
+
+# Router status report fields, stored snake_case (as the router sends them)
+# and served camelCase.
+_STATUS_KEYS = {
+    "uptime_secs": "uptimeSecs",
+    "load_1m": "load1m",
+    "mem_total_kb": "memTotalKb",
+    "mem_available_kb": "memAvailableKb",
+    "storage_total_kb": "storageTotalKb",
+    "storage_used_kb": "storageUsedKb",
+    "wifi_clients": "wifiClients",
+    "active_sessions": "activeSessions",
+    "wan_up": "wanUp",
+    "wan_proto": "wanProto",
+    "wan_ip": "wanIp",
+    "wan_uptime_secs": "wanUptimeSecs",
+    "coinslot_online": "coinslotOnline",
+    "portal_ok": "portalOk",
+}
+
+
+def _machine_fields(license_obj: License) -> dict:
+    """Heartbeat-driven fields: the router's last status report and the
+    state of a remote "Update now". All empty for routers whose firmware
+    predates the heartbeat."""
+    status = license_obj.device_status or {}
+    return {
+        "lastHeartbeatAt": (
+            license_obj.last_heartbeat_at.isoformat() if license_obj.last_heartbeat_at else None
+        ),
+        "online": machine_online(license_obj),
+        "deviceStatus": {out: status[key] for key, out in _STATUS_KEYS.items() if key in status} or None,
+        "remoteUpdate": {
+            "supported": license_obj.last_heartbeat_at is not None,
+            "state": remote_update_state(license_obj),
+            "targetVersion": license_obj.update_target_version,
+            "requestedAt": (
+                license_obj.update_requested_at.isoformat() if license_obj.update_requested_at else None
+            ),
+            "error": license_obj.update_error,
+        },
     }
 
 
@@ -94,6 +143,38 @@ class LicenseValidateSerializer(serializers.Serializer):
     license_key = serializers.CharField()
     device_id = serializers.CharField()
     firmware_version = _firmware_version_field()
+
+
+class DeviceStatusSerializer(serializers.Serializer):
+    """One router status report (firmware's device-status.sh). Every field
+    typed and bounded: this arrives on a public endpoint, so nothing but
+    these values is ever stored. All optional, so a router missing one
+    (e.g. no WAN yet) still reports the rest."""
+
+    uptime_secs = serializers.IntegerField(min_value=0, max_value=10**9, required=False)
+    load_1m = serializers.FloatField(min_value=0, max_value=1000, required=False)
+    mem_total_kb = serializers.IntegerField(min_value=0, max_value=2**40, required=False)
+    mem_available_kb = serializers.IntegerField(min_value=0, max_value=2**40, required=False)
+    storage_total_kb = serializers.IntegerField(min_value=0, max_value=2**40, required=False)
+    storage_used_kb = serializers.IntegerField(min_value=0, max_value=2**40, required=False)
+    wifi_clients = serializers.IntegerField(min_value=0, max_value=100_000, required=False)
+    active_sessions = serializers.IntegerField(min_value=0, max_value=100_000, required=False)
+    wan_up = serializers.BooleanField(required=False)
+    wan_proto = serializers.RegexField(r"^[a-z0-9_-]*$", max_length=16, required=False, allow_blank=True)
+    wan_ip = serializers.IPAddressField(required=False, allow_blank=True)
+    wan_uptime_secs = serializers.IntegerField(min_value=0, max_value=10**9, required=False)
+    coinslot_online = serializers.BooleanField(required=False)
+    portal_ok = serializers.BooleanField(required=False)
+
+
+class HeartbeatSerializer(serializers.Serializer):
+    license_key = serializers.CharField(max_length=64)
+    device_id = serializers.CharField(max_length=255)
+    firmware_version = _firmware_version_field()
+    status = DeviceStatusSerializer(required=False)
+    # Set by the router when an update it was sent failed before flashing
+    # (download, image check); a short fixed message from the firmware.
+    update_error = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
 
 
 class DeviceTrialSeenSerializer(serializers.Serializer):

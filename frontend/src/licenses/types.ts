@@ -15,7 +15,50 @@ export type License = {
   expiresAt: string | null
   lastValidatedAt: string | null
   notes: string
-} & FirmwareStatus
+} & FirmwareStatus &
+  MachineHeartbeat
+
+/** The router's last status report (backend serializers.DeviceStatusSerializer).
+ * Any field can be missing, e.g. no WAN details while it's offline. */
+export type DeviceStatus = {
+  uptimeSecs?: number
+  load1m?: number
+  memTotalKb?: number
+  memAvailableKb?: number
+  storageTotalKb?: number
+  storageUsedKb?: number
+  wifiClients?: number
+  activeSessions?: number
+  wanUp?: boolean
+  wanProto?: string
+  wanIp?: string
+  wanUptimeSecs?: number
+  coinslotOnline?: boolean
+  portalOk?: boolean
+}
+
+export const REMOTE_UPDATE_STATES = ['idle', 'requested', 'sent'] as const
+
+export type RemoteUpdateState = (typeof REMOTE_UPDATE_STATES)[number]
+
+export type RemoteUpdate = {
+  /** The router sends heartbeats, so it can take an "Update now". */
+  supported: boolean
+  /** requested: waiting for the router's next heartbeat; sent: it's updating. */
+  state: RemoteUpdateState
+  targetVersion: string
+  requestedAt: string | null
+  /** Why the last remote update failed; '' if it didn't. */
+  error: string
+}
+
+/** Fields fed by the router's heartbeat (every 2 minutes, newer firmware only). */
+export type MachineHeartbeat = {
+  lastHeartbeatAt: string | null
+  online: boolean
+  deviceStatus: DeviceStatus | null
+  remoteUpdate: RemoteUpdate
+}
 
 /** The router's reported firmware against the latest published router
  * image (backend licenses.services.firmware_update_available). */

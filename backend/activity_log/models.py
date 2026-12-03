@@ -24,6 +24,7 @@ class ActivityVerb(models.TextChoices):
     MEMBER_IMPERSONATION_STARTED = "member_impersonation_started", "Admin started impersonating member"
     MEMBER_IMPERSONATION_ENDED = "member_impersonation_ended", "Admin stopped impersonating member"
     FIRMWARE_PUBLISHED = "firmware_published", "Firmware published"
+    FIRMWARE_UPDATE_REQUESTED = "firmware_update_requested", "Machine firmware update requested"
 
 
 class ActivityEntry(models.Model):

@@ -1,25 +1,19 @@
-import { useEffect, useState } from 'react'
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
-import { apiGet } from './api.ts'
-import { FirmwareUpdateAlert, LatestVersionCell, MachineVersionCell } from './licenses/firmware.tsx'
+import { FirmwareUpdateAlert, LatestVersionCell } from './licenses/firmware.tsx'
+import { LastSeenCell, LicenseMachineVersionCell, MachineDetails } from './licenses/machine.tsx'
 import type { License } from './licenses/types.ts'
+import { useMachineList } from './licenses/useMachineList.ts'
 
 export function MachinesActivePage() {
-  const [licenses, setLicenses] = useState<License[] | undefined>()
-  const [error, setError] = useState<string>()
-
-  useEffect(() => {
-    apiGet('/licenses/machines/active/')
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        setLicenses((await response.json()) as License[])
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-  }, [])
+  const { licenses, error, replace } = useMachineList('/licenses/machines/active/')
 
   const columns: TableColumn<License>[] = [
     { key: 'deviceId', header: 'Device MAC', render: (l) => <span className="font-mono">{l.deviceId}</span> },
-    { key: 'machineVersion', header: 'Machine Version', render: (l) => <MachineVersionCell row={l} /> },
+    {
+      key: 'machineVersion',
+      header: 'Machine Version',
+      render: (l) => <LicenseMachineVersionCell license={l} onChange={replace} />,
+    },
     { key: 'latestVersion', header: 'Latest Version', render: (l) => <LatestVersionCell row={l} /> },
     {
       key: 'ownerEmail',
@@ -30,11 +24,7 @@ export function MachinesActivePage() {
     { key: 'plan', header: 'Plan', render: (l) => l.plan || '—' },
     { key: 'issuedAt', header: 'Issued', render: (l) => new Date(l.issuedAt).toLocaleDateString() },
     { key: 'expiresAt', header: 'Expires', render: (l) => (l.expiresAt ? new Date(l.expiresAt).toLocaleDateString() : 'Never') },
-    {
-      key: 'lastValidatedAt',
-      header: 'Last Seen',
-      render: (l) => (l.lastValidatedAt ? new Date(l.lastValidatedAt).toLocaleString() : 'Never'),
-    },
+    { key: 'lastSeen', header: 'Last Seen', render: (l) => <LastSeenCell license={l} /> },
     { key: 'status', header: 'Status', render: () => <Badge tone="success">active</Badge> },
   ]
 
@@ -53,7 +43,14 @@ export function MachinesActivePage() {
 
       {licenses && (
         <Card>
-          <Table columns={columns} rows={licenses} getRowKey={(l) => String(l.id)} emptyMessage="No active machines yet." />
+          <Table
+            columns={columns}
+            rows={licenses}
+            getRowKey={(l) => String(l.id)}
+            getRowLabel={(l) => l.deviceId}
+            renderExpanded={(l) => <MachineDetails license={l} />}
+            emptyMessage="No active machines yet."
+          />
         </Card>
       )}
     </div>

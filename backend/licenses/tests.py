@@ -1,8 +1,10 @@
+import datetime
 import shutil
 import tempfile
 
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from accounts.models import Role, User
 from downloads.models import DeviceModel, FirmwareImage
@@ -79,3 +81,166 @@ class FirmwareVersionCheckInTests(TestCase):
 
     def test_unsafe_version_is_rejected(self):
         self.assertEqual(self._validate(firmware_version="1.0; rm -rf /").status_code, 400)
+
+
+STATUS = {
+    "uptime_secs": 3600,
+    "load_1m": 0.42,
+    "mem_total_kb": 124000,
+    "mem_available_kb": 60000,
+    "storage_total_kb": 8000,
+    "storage_used_kb": 2000,
+    "wifi_clients": 7,
+    "active_sessions": 5,
+    "wan_up": True,
+    "wan_proto": "dhcp",
+    "wan_ip": "192.168.1.20",
+    "wan_uptime_secs": 3500,
+    "coinslot_online": True,
+    "portal_ok": True,
+}
+
+
+class HeartbeatAndRemoteUpdateTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._media = tempfile.mkdtemp()
+        cls._media_override = override_settings(MEDIA_ROOT=cls._media)
+        cls._media_override.enable()
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._media_override.disable()
+        shutil.rmtree(cls._media, ignore_errors=True)
+
+    def setUp(self):
+        self.member = User.objects.create_user(email="m@example.com", password="x", role=Role.MEMBER)
+        self.other = User.objects.create_user(email="o@example.com", password="x", role=Role.MEMBER)
+        self.license = License.objects.create(owner=self.member, device_id="AA:BB:CC:DD:EE:01")
+        FirmwareImage.objects.create(
+            device_model=DeviceModel.COMFAST_EW71, version="1.0.21", file=ContentFile(b"x", name="fw.bin")
+        )
+
+    def _beat(self, **extra):
+        body = {
+            "license_key": self.license.license_key,
+            "device_id": self.license.device_id,
+            "firmware_version": "1.0.20",
+            "status": STATUS,
+            **extra,
+        }
+        return self.client.post("/api/licenses/heartbeat/", body, content_type="application/json")
+
+    def _request_update(self, user=None):
+        self.client.force_login(user or self.member)
+        return self.client.post(f"/api/licenses/{self.license.id}/firmware-update/")
+
+    def _mine(self):
+        self.client.force_login(self.member)
+        return self.client.get("/api/licenses/mine/").json()[0]
+
+    def test_heartbeat_stores_status_and_shows_it_to_the_owner(self):
+        self.assertEqual(self._beat().json(), {"update": None})
+        row = self._mine()
+        self.assertTrue(row["online"])
+        self.assertEqual(row["deviceStatus"]["uptimeSecs"], 3600)
+        self.assertEqual(row["deviceStatus"]["activeSessions"], 5)
+        self.assertEqual(row["firmwareVersion"], "1.0.20")
+        self.assertTrue(row["remoteUpdate"]["supported"])
+
+    def test_heartbeat_with_wrong_device_is_rejected(self):
+        response = self._beat(device_id="AA:BB:CC:DD:EE:99")
+        self.assertEqual(response.status_code, 404)
+        self.license.refresh_from_db()
+        self.assertIsNone(self.license.last_heartbeat_at)
+
+    def test_out_of_range_status_is_rejected(self):
+        self.assertEqual(self._beat(status={**STATUS, "uptime_secs": -1}).status_code, 400)
+        self.assertEqual(self._beat(status={**STATUS, "wan_proto": "<script>"}).status_code, 400)
+
+    def test_unknown_status_fields_are_not_stored(self):
+        self._beat(status={**STATUS, "evil": "x" * 5000})
+        self.license.refresh_from_db()
+        self.assertNotIn("evil", self.license.device_status)
+
+    def test_update_needs_a_router_that_sends_heartbeats(self):
+        response = self._request_update()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("can't take remote updates", response.json()["detail"])
+
+    def test_update_flow_sent_once_then_done(self):
+        self._beat()
+        response = self._request_update()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["remoteUpdate"]["state"], "requested")
+
+        self.assertEqual(self._beat().json(), {"update": {"version": "1.0.21"}})
+        self.assertEqual(self._mine()["remoteUpdate"]["state"], "sent")
+        # Never handed out twice, even while the router is still on the old version.
+        self.assertEqual(self._beat().json(), {"update": None})
+
+        self._beat(firmware_version="1.0.21")
+        row = self._mine()
+        self.assertEqual(row["remoteUpdate"]["state"], "idle")
+        self.assertEqual(row["remoteUpdate"]["error"], "")
+        self.assertFalse(row["updateAvailable"])
+
+    def test_router_reported_failure_is_kept_and_not_retried(self):
+        self._beat()
+        self._request_update()
+        self._beat()
+        self._beat(update_error="download failed")
+        row = self._mine()
+        self.assertEqual(row["remoteUpdate"]["state"], "idle")
+        self.assertEqual(row["remoteUpdate"]["error"], "download failed")
+        self.assertEqual(self._beat().json(), {"update": None})
+
+    def test_update_that_never_lands_times_out(self):
+        self._beat()
+        self._request_update()
+        self._beat()
+        License.objects.filter(pk=self.license.pk).update(
+            update_sent_at=timezone.now() - datetime.timedelta(hours=1)
+        )
+        self._beat()
+        self.assertIn("didn't finish updating", self._mine()["remoteUpdate"]["error"])
+
+    def test_cancel_before_the_router_picks_it_up(self):
+        self._beat()
+        self._request_update()
+        response = self.client.delete(f"/api/licenses/{self.license.id}/firmware-update/")
+        self.assertEqual(response.json()["remoteUpdate"]["state"], "idle")
+        self.assertEqual(self._beat().json(), {"update": None})
+
+    def test_cannot_cancel_once_sent(self):
+        self._beat()
+        self._request_update()
+        self._beat()
+        response = self.client.delete(f"/api/licenses/{self.license.id}/firmware-update/")
+        self.assertEqual(response.status_code, 409)
+
+    def test_up_to_date_machine_cannot_be_updated(self):
+        self._beat(firmware_version="1.0.21")
+        self.assertEqual(self._request_update().status_code, 400)
+
+    def test_only_owner_or_admin_can_request(self):
+        self._beat()
+        self.assertEqual(self._request_update(self.other).status_code, 404)
+        admin = User.objects.create_user(email="a@chromedia.com", password="x", role=Role.ADMIN)
+        self.assertEqual(self._request_update(admin).status_code, 200)
+
+    def test_request_is_logged_once(self):
+        from activity_log.models import ActivityEntry, ActivityVerb
+
+        self._beat()
+        self._request_update()
+        self._request_update()
+        self.assertEqual(ActivityEntry.objects.filter(verb=ActivityVerb.FIRMWARE_UPDATE_REQUESTED).count(), 1)
+
+    def test_old_firmware_reports_nothing(self):
+        row = self._mine()
+        self.assertFalse(row["online"])
+        self.assertIsNone(row["deviceStatus"])
+        self.assertFalse(row["remoteUpdate"]["supported"])

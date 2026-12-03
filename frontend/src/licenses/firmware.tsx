@@ -27,7 +27,7 @@ export function LatestVersionCell({ row }: { row: FirmwareStatus }) {
 }
 
 const HOW_TO_UPDATE =
-  'To update: on the router’s admin page (http://10.0.0.1/admin/), open System → Firmware Update, press Check for Updates, then Update to the new version. The router restarts, so update when few customers are online.'
+  'To update: press Update now next to the machine, or on the router’s admin page (http://10.0.0.1/admin/) open System → Firmware Update, press Check for Updates, then Update to the new version. Update now appears once a machine runs firmware that supports it, so older machines need that one update from the router’s admin page first. The router restarts, so update when few customers are online.'
 
 /** Banner above a machine list or dashboard; nothing when all are current. */
 export function FirmwareUpdateAlert({ rows, scope }: { rows: FirmwareStatus[]; scope: 'mine' | 'fleet' }) {
