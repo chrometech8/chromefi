@@ -12,6 +12,7 @@ function license(overrides: Partial<License>): License {
     ownerName: 'O',
     deviceId: 'AA',
     alias: '',
+    routerPasswordSavedAt: null,
     plan: '',
     status: 'active',
     hasPendingTransfer: false,

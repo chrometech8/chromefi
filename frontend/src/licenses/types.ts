@@ -10,6 +10,8 @@ export type License = {
   deviceId: string
   /** The owner's name for the machine; "" when none. Synced with the router. */
   alias: string
+  /** When the router last sent its admin page password; null if it never has. The password itself is only read through RouterPasswordValue. */
+  routerPasswordSavedAt: string | null
   plan: string
   status: LicenseStatus
   hasPendingTransfer: boolean

@@ -107,6 +107,13 @@ class License(models.Model):
     update_requested_at = models.DateTimeField(null=True, blank=True)
     update_sent_at = models.DateTimeField(null=True, blank=True)
     update_error = models.CharField(max_length=200, blank=True, default="")
+    # A copy of the router's local admin page password, for an owner who
+    # forgets it: sent by the router's heartbeat whenever it's changed there
+    # (or reset to the default). Encrypted (licenses.sealing), never in a
+    # list response; read one at a time through the reveal endpoint, which
+    # logs each read. Blank until the router first reports one.
+    router_admin_password = models.TextField(blank=True, default="")
+    router_admin_password_updated_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
 
     class Meta:

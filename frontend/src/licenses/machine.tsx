@@ -9,6 +9,7 @@ import {
   wanProtocolLabel,
 } from './machineFormat.ts'
 import type { License, MachineIssue } from './types.ts'
+import { RouterPasswordValue } from './routerPassword.tsx'
 import { useNow } from './useNow.ts'
 
 async function sendUpdateRequest(license: License, method: 'POST' | 'DELETE'): Promise<License> {
@@ -324,6 +325,15 @@ export function MachineDetails({ license }: { license: License }) {
         <Fact
           label="Last license check"
           value={license.lastValidatedAt ? new Date(license.lastValidatedAt).toLocaleString() : 'Never'}
+        />
+        <Fact
+          label="Router admin password"
+          value={<RouterPasswordValue license={license} />}
+          note={
+            license.routerPasswordSavedAt
+              ? `Saved ${new Date(license.routerPasswordSavedAt).toLocaleString()}`
+              : "Saved here the next time it's changed on the router"
+          }
         />
       </dl>
     </div>

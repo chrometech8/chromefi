@@ -549,3 +549,83 @@ class LicenseReuseTests(TestCase):
         self.assertEqual(
             self._activate(self.mac_b, email="b@example.com", password="pw-5678").status_code, 200
         )
+
+
+class RouterPasswordTests(TestCase):
+    """The router admin password copy: sent by the heartbeat after a change
+    on the router, stored encrypted, revealed one at a time to the owner or
+    an admin."""
+
+    def setUp(self):
+        self.member = User.objects.create_user(email="m@example.com", password="x", role=Role.MEMBER)
+        self.other = User.objects.create_user(email="o@example.com", password="x", role=Role.MEMBER)
+        self.admin = User.objects.create_user(email="a@example.com", password="x", role=Role.ADMIN)
+        self.mac = "AA:BB:CC:DD:EE:03"
+        self.license = License.objects.create(owner=self.member, device_id=self.mac)
+
+    def _beat(self, **extra):
+        body = {"license_key": self.license.license_key, "device_id": self.mac, **extra}
+        return self.client.post("/api/licenses/heartbeat/", body, content_type="application/json")
+
+    def _reveal(self, user):
+        self.client.force_login(user)
+        return self.client.post(f"/api/licenses/{self.license.id}/router-password/")
+
+    def test_heartbeat_stores_it_encrypted(self):
+        response = self._beat(admin_password=" S3cret pass ")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["admin_password_saved"])
+        self.license.refresh_from_db()
+        self.assertNotIn("S3cret", self.license.router_admin_password)
+        self.assertIsNotNone(self.license.router_admin_password_updated_at)
+        # Kept exactly as typed, spaces included.
+        self.assertEqual(self._reveal(self.member).json()["password"], " S3cret pass ")
+
+    def test_a_heartbeat_without_it_keeps_the_copy(self):
+        self._beat(admin_password="first")
+        response = self._beat()
+        self.assertFalse(response.json()["admin_password_saved"])
+        self.assertEqual(self._reveal(self.member).json()["password"], "first")
+
+    def test_never_in_the_machines_list(self):
+        self._beat(admin_password="hunter2-router")
+        self.client.force_login(self.member)
+        body = self.client.get("/api/licenses/mine/").content.decode()
+        self.assertNotIn("hunter2-router", body)
+        self.assertIn("routerPasswordSavedAt", body)
+
+    def test_only_the_owner_or_an_admin_can_reveal_it(self):
+        self._beat(admin_password="pw")
+        self.assertEqual(self._reveal(self.other).status_code, 404)
+        self.assertEqual(self._reveal(self.admin).json()["password"], "pw")
+        response = self._reveal(self.member)
+        self.assertEqual(response.json()["password"], "pw")
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.client.logout()
+        response = self.client.post(f"/api/licenses/{self.license.id}/router-password/")
+        self.assertIn(response.status_code, (401, 403))
+
+    def test_none_before_the_router_reports_one(self):
+        self.assertIsNone(self._reveal(self.member).json()["password"])
+        self.assertFalse(ActivityEntry.objects.filter(verb=ActivityVerb.ROUTER_PASSWORD_VIEWED).exists())
+
+    def test_changes_and_reveals_are_logged_without_the_password(self):
+        self._beat(admin_password="one")
+        self._beat(admin_password="one")  # resent unchanged: not a change
+        self._beat(admin_password="two")
+        self._reveal(self.member)
+        saved = ActivityEntry.objects.filter(verb=ActivityVerb.ROUTER_PASSWORD_SAVED)
+        self.assertEqual(saved.count(), 2)
+        viewed = ActivityEntry.objects.filter(verb=ActivityVerb.ROUTER_PASSWORD_VIEWED)
+        self.assertEqual(viewed.count(), 1)
+        for entry in ActivityEntry.objects.all():
+            self.assertNotIn("two", entry.detail)
+            self.assertNotIn("one", entry.detail)
+
+    def test_unreadable_after_the_secret_key_changes(self):
+        self._beat(admin_password="pw")
+        with override_settings(SECRET_KEY="a-different-secret-key-for-this-test-only"):
+            self.assertIsNone(self._reveal(self.member).json()["password"])
+
+    def test_too_long_is_refused(self):
+        self.assertEqual(self._beat(admin_password="x" * 129).status_code, 400)

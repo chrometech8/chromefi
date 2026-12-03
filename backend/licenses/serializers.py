@@ -42,6 +42,13 @@ def serialize_license(license_obj: License, *, latest_firmware: str | None = Non
         "ownerName": license_obj.owner.name if license_obj.owner_id else None,
         "deviceId": license_obj.device_id,
         "alias": license_obj.alias,
+        # Whether a copy is on record, never the password itself: that's
+        # read one at a time through the reveal endpoint.
+        "routerPasswordSavedAt": (
+            license_obj.router_admin_password_updated_at.isoformat()
+            if license_obj.router_admin_password_updated_at
+            else None
+        ),
         "plan": license_obj.plan,
         "status": license_obj.status,
         # True while a transfer offer is awaiting the recipient's
@@ -215,6 +222,9 @@ class HeartbeatSerializer(serializers.Serializer):
     # Only when the alias was changed on the router and not yet delivered
     # (see licenses.services.record_heartbeat); absent otherwise.
     alias = alias_field(required=False)
+    # Only after the router's admin page password was changed or reset;
+    # absent otherwise. Kept exactly as typed: no trimming.
+    admin_password = serializers.CharField(required=False, max_length=128, trim_whitespace=False)
 
 
 class DeviceTrialSeenSerializer(serializers.Serializer):

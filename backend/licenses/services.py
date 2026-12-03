@@ -16,6 +16,7 @@ from licenses.models import (
     LicenseTransferOffer,
     TransferOfferStatus,
 )
+from licenses.sealing import seal, unseal
 
 
 class DeviceAlreadyLicensed(Exception):
@@ -712,6 +713,11 @@ class HeartbeatReply(NamedTuple):
     # The alias before this heartbeat renamed the machine (a rename on the
     # router), or None when it didn't.
     renamed_from: str | None = None
+    # The heartbeat carried the router's admin password and it's stored
+    # now: the router drops its own pending copy only on this.
+    admin_password_saved: bool = False
+    # ...and it differed from the copy on record (worth a log entry).
+    admin_password_changed: bool = False
 
 
 @transaction.atomic
@@ -723,6 +729,7 @@ def record_heartbeat(
     status: dict | None = None,
     update_error: str = "",
     alias: str | None = None,
+    admin_password: str | None = None,
 ) -> HeartbeatReply:
     """The router's periodic heartbeat: stores its status report and
     returns what it should do - the firmware version to update to (or ""),
@@ -735,6 +742,10 @@ def record_heartbeat(
     router takes the alias from the reply, which is how an edit on the
     Machines page reaches it. Only the router's own pending edit overrides,
     so the two sides can't flip-flop.
+
+    admin_password is sent only after the router's admin page password was
+    changed (or reset to the default) there; a copy is kept, encrypted, for
+    an owner who forgets it (reveal_router_admin_password).
 
     An update is handed out once (update_sent_at), then settled by later
     heartbeats: done when the router reports the target version, failed
@@ -781,16 +792,36 @@ def record_heartbeat(
         renamed_from = license_obj.alias
         license_obj.alias = alias
 
+    password_changed = False
+    if admin_password is not None:
+        password_changed = unseal(license_obj.router_admin_password) != admin_password
+        license_obj.router_admin_password = seal(admin_password)
+        license_obj.router_admin_password_updated_at = now
+
     license_obj.save(
         update_fields=[
             "last_heartbeat_at",
             "device_status",
             "firmware_version",
             "alias",
+            "router_admin_password",
+            "router_admin_password_updated_at",
             *_UPDATE_FIELDS,
         ]
     )
-    return HeartbeatReply(update_to=command, alias=license_obj.alias, renamed_from=renamed_from)
+    return HeartbeatReply(
+        update_to=command,
+        alias=license_obj.alias,
+        renamed_from=renamed_from,
+        admin_password_saved=admin_password is not None,
+        admin_password_changed=password_changed,
+    )
+
+
+def reveal_router_admin_password(license_obj: License) -> str | None:
+    """The router admin password on record, or None if the router hasn't
+    reported one yet (or it was stored under an old secret key)."""
+    return unseal(license_obj.router_admin_password)
 
 
 def set_machine_alias(*, license_obj: License, alias: str) -> License:

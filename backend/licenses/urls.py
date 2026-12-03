@@ -16,6 +16,7 @@ from licenses.views import (
     LicenseOfferDetailView,
     LicenseOfferListCreateView,
     LicenseRevokeDeviceView,
+    LicenseRouterPasswordView,
     LicenseTransferLogListView,
     LicenseTransferView,
     LicenseValidateView,
@@ -44,4 +45,5 @@ urlpatterns = [
     path("<int:pk>/revoke/", LicenseRevokeDeviceView.as_view()),
     path("<int:pk>/firmware-update/", LicenseFirmwareUpdateView.as_view()),
     path("<int:pk>/alias/", LicenseAliasView.as_view()),
+    path("<int:pk>/router-password/", LicenseRouterPasswordView.as_view()),
 ]

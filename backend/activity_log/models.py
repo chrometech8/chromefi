@@ -26,6 +26,8 @@ class ActivityVerb(models.TextChoices):
     FIRMWARE_PUBLISHED = "firmware_published", "Firmware published"
     FIRMWARE_UPDATE_REQUESTED = "firmware_update_requested", "Machine firmware update requested"
     MACHINE_RENAMED = "machine_renamed", "Machine renamed"
+    ROUTER_PASSWORD_SAVED = "router_password_saved", "Router admin password saved"
+    ROUTER_PASSWORD_VIEWED = "router_password_viewed", "Router admin password viewed"
 
 
 class ActivityEntry(models.Model):
