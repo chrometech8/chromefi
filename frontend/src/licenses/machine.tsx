@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Badge, Button, Text } from '@ds'
 import { apiDelete, apiPost } from '../api.ts'
 import {
@@ -8,17 +8,8 @@ import {
   lastBootAt,
   wanProtocolLabel,
 } from './machineFormat.ts'
-import type { License } from './types.ts'
-
-/** Current time, refreshed every 30 s so "5 min ago" labels stay true. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  return now
-}
+import type { License, MachineIssue } from './types.ts'
+import { useNow } from './useNow.ts'
 
 async function sendUpdateRequest(license: License, method: 'POST' | 'DELETE'): Promise<License> {
   const path = `/licenses/${license.id}/firmware-update/`
@@ -167,6 +158,26 @@ function Fact({ label, value, note }: { label: string; value: ReactNode; note?: 
   )
 }
 
+/** One health problem: severity badge, what it is, what to do. */
+export function MachineIssueItem({ issue, machine }: { issue: MachineIssue; machine?: string }) {
+  return (
+    <li className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:gap-3">
+      <span className="shrink-0 sm:w-[5rem]">
+        <Badge tone={issue.severity === 'critical' ? 'danger' : 'warning'}>
+          {issue.severity === 'critical' ? 'Critical' : 'Warning'}
+        </Badge>
+      </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-md text-text-heading">
+          {issue.title}
+          {machine && <span className="font-mono text-sm text-text"> · {machine}</span>}
+        </span>
+        <span className="text-sm text-text">{issue.detail}</span>
+      </div>
+    </li>
+  )
+}
+
 /** Expanded row on the Machines pages: the router's latest status report. */
 export function MachineDetails({ license }: { license: License }) {
   const now = useNow()
@@ -225,6 +236,13 @@ export function MachineDetails({ license }: { license: License }) {
           from its last report.
         </Text>
       )}
+      {license.online && license.issues.length > 0 && (
+        <ul aria-label="Health issues" className="m-0 list-none divide-y divide-border p-0">
+          {license.issues.map((issue) => (
+            <MachineIssueItem key={issue.code} issue={issue} />
+          ))}
+        </ul>
+      )}
 
       <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Fact
@@ -277,11 +295,32 @@ export function MachineDetails({ license }: { license: License }) {
         />
 
         <Fact
-          label="CPU load (1 min)"
-          value={status.load1m !== undefined ? status.load1m.toFixed(2) : unknown}
+          label="CPU"
+          value={
+            status.cpuPct !== undefined
+              ? `${status.cpuPct}% busy`
+              : status.load1m !== undefined
+                ? status.load1m.toFixed(2)
+                : unknown
+          }
+          note={
+            status.cpuPct !== undefined && status.load1m !== undefined
+              ? `Load ${status.load1m.toFixed(2)} (1 min)`
+              : status.cpuPct === undefined
+                ? 'Load (1 min)'
+                : undefined
+          }
         />
         <Fact label="Memory used" value={memUsed || unknown} />
         <Fact label="Storage used" value={storage || unknown} />
+        {status.dhcpPoolSize !== undefined && status.dhcpLeases !== undefined && (
+          <Fact
+            label="Wi-Fi addresses in use"
+            value={`${status.dhcpLeases} of ${status.dhcpPoolSize}`}
+            note="New devices can't join once all are used"
+          />
+        )}
+        {status.tempC !== undefined && <Fact label="Temperature" value={`${status.tempC} °C`} />}
         <Fact
           label="Last license check"
           value={license.lastValidatedAt ? new Date(license.lastValidatedAt).toLocaleString() : 'Never'}

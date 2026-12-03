@@ -244,3 +244,92 @@ class HeartbeatAndRemoteUpdateTests(TestCase):
         self.assertFalse(row["online"])
         self.assertIsNone(row["deviceStatus"])
         self.assertFalse(row["remoteUpdate"]["supported"])
+
+
+# What firmware 1.0.22+ adds to STATUS (device-status.sh).
+HEALTHY = {
+    **STATUS,
+    "cpu_pct": 12,
+    "cpu_count": 1,
+    "oom_kills": 0,
+    "dhcp_leases": 10,
+    "dhcp_pool_size": 150,
+    "wan_carrier": True,
+    "firewall_ok": True,
+    "guard_ok": True,
+    "dns_ok": True,
+}
+
+
+class MachineIssuesTests(TestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(email="m@example.com", password="x", role=Role.MEMBER)
+        self.license = License.objects.create(owner=self.member, device_id="AA:BB:CC:DD:EE:01")
+
+    def _beat(self, status):
+        response = self.client.post(
+            "/api/licenses/heartbeat/",
+            {
+                "license_key": self.license.license_key,
+                "device_id": self.license.device_id,
+                "firmware_version": "1.0.22",
+                "status": status,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def _issues(self):
+        self.client.force_login(self.member)
+        return {i["code"]: i["severity"] for i in self.client.get("/api/licenses/mine/").json()[0]["issues"]}
+
+    def test_healthy_machine_has_no_issues_and_new_fields_are_shown(self):
+        self._beat(HEALTHY)
+        self.assertEqual(self._issues(), {})
+        self.client.force_login(self.member)
+        status = self.client.get("/api/licenses/mine/").json()[0]["deviceStatus"]
+        self.assertEqual((status["cpuPct"], status["dhcpPoolSize"], status["dnsOk"]), (12, 150, True))
+
+    def test_resource_thresholds(self):
+        self._beat({**HEALTHY, "mem_available_kb": 10000, "cpu_pct": 95, "load_1m": 1.4, "oom_kills": 2})
+        self.assertEqual(
+            self._issues(), {"low_memory": "critical", "high_cpu": "critical", "out_of_memory": "warning"}
+        )
+        # A one-second CPU spike without sustained load is only a warning.
+        self._beat({**HEALTHY, "mem_available_kb": 20000, "cpu_pct": 95, "load_1m": 0.3})
+        self.assertEqual(self._issues(), {"low_memory": "warning", "high_cpu": "warning"})
+
+    def test_network_and_service_issues_critical_first(self):
+        self._beat(
+            {**HEALTHY, "dhcp_leases": 150, "dns_ok": False, "guard_ok": False, "coinslot_online": False,
+             "storage_used_kb": 7000, "temp_c": 80}
+        )
+        self.client.force_login(self.member)
+        issues = self.client.get("/api/licenses/mine/").json()[0]["issues"]
+        self.assertEqual(
+            {i["code"]: i["severity"] for i in issues},
+            {"dhcp_pool_full": "critical", "dns_down": "critical", "coinslot_offline": "critical",
+             "guard_down": "warning", "storage_full": "warning", "hot": "warning"},
+        )
+        severities = [i["severity"] for i in issues]
+        self.assertEqual(severities, sorted(severities, key=("critical", "warning").index))
+
+    def test_old_firmware_combined_portal_flag(self):
+        self._beat({**STATUS, "portal_ok": False})
+        self.assertEqual(self._issues(), {"portal_down": "critical"})
+
+    def test_offline_machine_reports_only_offline(self):
+        self._beat({**HEALTHY, "dns_ok": False})
+        License.objects.filter(pk=self.license.pk).update(
+            last_heartbeat_at=timezone.now() - datetime.timedelta(minutes=10)
+        )
+        self.assertEqual(self._issues(), {"offline": "critical"})
+
+    def test_out_of_range_values_are_rejected(self):
+        response = self.client.post(
+            "/api/licenses/heartbeat/",
+            {"license_key": self.license.license_key, "device_id": self.license.device_id,
+             "status": {**HEALTHY, "cpu_pct": 400}},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)

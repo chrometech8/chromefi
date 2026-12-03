@@ -461,6 +461,183 @@ def remote_update_state(license_obj: License) -> str:
     return "sent" if license_obj.update_sent_at else "requested"
 
 
+# Health thresholds for machine_issues: (warning, critical).
+MEMORY_FREE_PCT = (20, 10)  # free RAM below this % of total
+CPU_BUSY_PCT = (75, 90)
+LOAD_PER_CPU = (1.5, 1.0)  # warning on its own; critical only with CPU_BUSY_PCT critical
+STORAGE_USED_PCT = (85, 95)
+DHCP_POOL_USED_PCT = (90, 100)
+TEMPERATURE_C = (75, 85)
+
+ISSUE_SEVERITIES = ("critical", "warning")
+
+
+def _issue(code: str, severity: str, title: str, detail: str) -> dict:
+    return {"code": code, "severity": severity, "title": title, "detail": detail}
+
+
+def _pct(part: float, whole: float) -> float | None:
+    return part * 100 / whole if whole else None
+
+
+def machine_issues(license_obj: License, *, now: datetime.datetime | None = None) -> list[dict]:
+    """Problems with a machine worth its owner's attention, from its last
+    heartbeat, critical first. Each is {code, severity, title, detail}.
+    Empty for machines that don't report (old firmware, no machine bound)
+    and for fields an older firmware doesn't send. An offline machine gets
+    only the offline issue: its last report no longer says how it is now."""
+    if not license_obj.device_id or license_obj.last_heartbeat_at is None:
+        return []
+    if not machine_online(license_obj, now=now):
+        return [
+            _issue(
+                "offline",
+                "critical",
+                "Offline",
+                "No report for over 7 minutes: it may be powered off or without internet.",
+            )
+        ]
+
+    s = license_obj.device_status or {}
+    issues: list[dict] = []
+    warn, crit = "warning", "critical"
+
+    mem_free = _pct(s.get("mem_available_kb", 0), s.get("mem_total_kb", 0))
+    if mem_free is not None and mem_free < MEMORY_FREE_PCT[0]:
+        issues.append(
+            _issue(
+                "low_memory",
+                crit if mem_free < MEMORY_FREE_PCT[1] else warn,
+                "Low on memory",
+                f"{s['mem_available_kb'] // 1024} MB free of {s['mem_total_kb'] // 1024} MB "
+                f"({mem_free:.0f}%). It may slow down or drop customers; a restart frees memory.",
+            )
+        )
+    if s.get("oom_kills"):
+        n = s["oom_kills"]
+        issues.append(
+            _issue(
+                "out_of_memory",
+                warn,
+                "Ran out of memory",
+                f"The router ran out of memory {n} time{'s' if n != 1 else ''} since it last restarted "
+                "and had to stop a program.",
+            )
+        )
+
+    cpu = s.get("cpu_pct")
+    load = s.get("load_1m")
+    load_per_cpu = load / s.get("cpu_count", 1) if load is not None else None
+    sustained = load_per_cpu is not None and load_per_cpu >= LOAD_PER_CPU[1]
+    if cpu is not None and cpu >= CPU_BUSY_PCT[1] and sustained:
+        issues.append(
+            _issue(
+                "high_cpu",
+                crit,
+                "High CPU usage",
+                f"CPU {cpu}% busy, load {load:.2f}: customers may see slow pages.",
+            )
+        )
+    elif (cpu is not None and cpu >= CPU_BUSY_PCT[0]) or (
+        load_per_cpu is not None and load_per_cpu >= LOAD_PER_CPU[0]
+    ):
+        issues.append(
+            _issue(
+                "high_cpu",
+                warn,
+                "High CPU usage",
+                f"CPU {cpu if cpu is not None else '?'}% busy, load {load if load is not None else 0:.2f}.",
+            )
+        )
+
+    storage = _pct(s.get("storage_used_kb", 0), s.get("storage_total_kb", 0))
+    if storage is not None and storage >= STORAGE_USED_PCT[0]:
+        issues.append(
+            _issue(
+                "storage_full",
+                crit if storage >= STORAGE_USED_PCT[1] else warn,
+                "Storage almost full",
+                f"{storage:.0f}% of the router's storage is used. Settings and records may stop saving.",
+            )
+        )
+
+    temp = s.get("temp_c")
+    if temp is not None and temp >= TEMPERATURE_C[0]:
+        issues.append(
+            _issue(
+                "hot",
+                crit if temp >= TEMPERATURE_C[1] else warn,
+                "Running hot",
+                f"{temp} °C. Give it shade and airflow.",
+            )
+        )
+
+    pool = _pct(s.get("dhcp_leases", 0), s.get("dhcp_pool_size", 0))
+    if pool is not None and pool >= DHCP_POOL_USED_PCT[0]:
+        issues.append(
+            _issue(
+                "dhcp_pool_full",
+                crit if pool >= DHCP_POOL_USED_PCT[1] else warn,
+                "Wi-Fi address pool almost full",
+                f"{s['dhcp_leases']} of {s['dhcp_pool_size']} addresses in use. New phones can't join "
+                "once it's full.",
+            )
+        )
+
+    if s.get("firewall_ok") is False:
+        issues.append(
+            _issue(
+                "portal_down",
+                crit,
+                "Portal firewall not running",
+                "Customers may not see the portal, or get internet without paying. Restart the router.",
+            )
+        )
+    if s.get("dns_ok") is False:
+        issues.append(
+            _issue(
+                "dns_down",
+                crit,
+                "DNS/DHCP service stopped",
+                "New devices can't get an address and the portal won't open. Restart the router.",
+            )
+        )
+    if s.get("portal_ok") is False and "firewall_ok" not in s and "dns_ok" not in s:
+        # Older firmware: one combined flag.
+        issues.append(
+            _issue(
+                "portal_down",
+                crit,
+                "Portal not working",
+                "Customers may not reach the portal. Restart the router.",
+            )
+        )
+    if s.get("guard_ok") is False:
+        issues.append(
+            _issue(
+                "guard_down",
+                warn,
+                "Network protection off",
+                "Customers could reach the router's management. Restart the router.",
+            )
+        )
+    if s.get("coinslot_online") is False:
+        issues.append(
+            _issue(
+                "coinslot_offline",
+                crit,
+                "Coinslot not detected",
+                "Customers can't pay with coins. Check the coinslot's power, and that its shared secret "
+                "matches the router's Settings.",
+            )
+        )
+    if license_obj.update_error:
+        issues.append(_issue("update_failed", warn, "Last firmware update failed", license_obj.update_error))
+
+    issues.sort(key=lambda i: ISSUE_SEVERITIES.index(i["severity"]))
+    return issues
+
+
 def _clear_update_request(license_obj: License, *, error: str = "") -> None:
     license_obj.update_target_version = ""
     license_obj.update_requested_at = None

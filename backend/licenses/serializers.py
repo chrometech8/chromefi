@@ -14,6 +14,7 @@ from licenses.models import (
 from licenses.services import (
     firmware_update_available,
     latest_router_firmware_version,
+    machine_issues,
     machine_online,
     remote_update_state,
 )
@@ -76,6 +77,16 @@ _STATUS_KEYS = {
     "wan_uptime_secs": "wanUptimeSecs",
     "coinslot_online": "coinslotOnline",
     "portal_ok": "portalOk",
+    "cpu_pct": "cpuPct",
+    "cpu_count": "cpuCount",
+    "oom_kills": "oomKills",
+    "dhcp_leases": "dhcpLeases",
+    "dhcp_pool_size": "dhcpPoolSize",
+    "wan_carrier": "wanCarrier",
+    "firewall_ok": "firewallOk",
+    "guard_ok": "guardOk",
+    "dns_ok": "dnsOk",
+    "temp_c": "tempC",
 }
 
 
@@ -89,6 +100,7 @@ def _machine_fields(license_obj: License) -> dict:
             license_obj.last_heartbeat_at.isoformat() if license_obj.last_heartbeat_at else None
         ),
         "online": machine_online(license_obj),
+        "issues": machine_issues(license_obj),
         "deviceStatus": {out: status[key] for key, out in _STATUS_KEYS.items() if key in status} or None,
         "remoteUpdate": {
             "supported": license_obj.last_heartbeat_at is not None,
@@ -165,6 +177,16 @@ class DeviceStatusSerializer(serializers.Serializer):
     wan_uptime_secs = serializers.IntegerField(min_value=0, max_value=10**9, required=False)
     coinslot_online = serializers.BooleanField(required=False)
     portal_ok = serializers.BooleanField(required=False)
+    cpu_pct = serializers.IntegerField(min_value=0, max_value=100, required=False)
+    cpu_count = serializers.IntegerField(min_value=1, max_value=1024, required=False)
+    oom_kills = serializers.IntegerField(min_value=0, max_value=10**6, required=False)
+    dhcp_leases = serializers.IntegerField(min_value=0, max_value=100_000, required=False)
+    dhcp_pool_size = serializers.IntegerField(min_value=0, max_value=100_000, required=False)
+    wan_carrier = serializers.BooleanField(required=False)
+    firewall_ok = serializers.BooleanField(required=False)
+    guard_ok = serializers.BooleanField(required=False)
+    dns_ok = serializers.BooleanField(required=False)
+    temp_c = serializers.IntegerField(min_value=-50, max_value=200, required=False)
 
 
 class HeartbeatSerializer(serializers.Serializer):

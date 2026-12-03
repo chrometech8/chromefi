@@ -150,7 +150,7 @@ function App() {
           ? view
           : 'dashboard'
       const pages: Record<ViewKey, ReactNode> = {
-        dashboard: isAdmin ? <DashboardPage /> : <MemberDashboardPage user={session.user} />,
+        dashboard: isAdmin ? <DashboardPage /> : <MemberDashboardPage user={session.user} onNavigate={navigateView} />,
         licenses: isAdmin ? <LicensesPage /> : <MyLicensesPage />,
         'license-transfer-logs': <LicenseTransferLogsPage />,
         // Same nav label, different thing per role: admins manage pricing

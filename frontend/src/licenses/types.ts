@@ -35,6 +35,31 @@ export type DeviceStatus = {
   wanUptimeSecs?: number
   coinslotOnline?: boolean
   portalOk?: boolean
+  /** Firmware 1.0.22+: */
+  cpuPct?: number
+  cpuCount?: number
+  oomKills?: number
+  dhcpLeases?: number
+  dhcpPoolSize?: number
+  wanCarrier?: boolean
+  firewallOk?: boolean
+  guardOk?: boolean
+  dnsOk?: boolean
+  /** Only on hardware with a temperature sensor. */
+  tempC?: number
+}
+
+export const MACHINE_ISSUE_SEVERITIES = ['critical', 'warning'] as const
+
+export type MachineIssueSeverity = (typeof MACHINE_ISSUE_SEVERITIES)[number]
+
+/** A health problem found in the machine's last report (backend
+ * licenses.services.machine_issues), critical first. */
+export type MachineIssue = {
+  code: string
+  severity: MachineIssueSeverity
+  title: string
+  detail: string
 }
 
 export const REMOTE_UPDATE_STATES = ['idle', 'requested', 'sent'] as const
@@ -56,6 +81,7 @@ export type RemoteUpdate = {
 export type MachineHeartbeat = {
   lastHeartbeatAt: string | null
   online: boolean
+  issues: MachineIssue[]
   deviceStatus: DeviceStatus | null
   remoteUpdate: RemoteUpdate
 }
