@@ -4,6 +4,7 @@ export { Badge, BADGE_TONES, type BadgeProps, type BadgeTone } from '../componen
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '../components/Button.tsx'
 export { Card, type CardPadding, type CardProps } from '../components/Card.tsx'
 export { CopyableValue, type CopyableValueProps } from '../components/CopyableValue.tsx'
+export { Select, type SelectOption, type SelectProps } from '../components/Select.tsx'
 export { Spinner, type SpinnerProps } from '../components/Spinner.tsx'
 export { Table, type TableColumn, type TableProps } from '../components/Table.tsx'
 export { Text, type TextProps, type TextVariant } from '../components/Text.tsx'

@@ -49,6 +49,7 @@ urlpatterns = [
     path("api/downloads/", include("downloads.urls")),
     path("api/alerts/", include("alerts.urls")),
     path("api/payments/", include("payments.urls")),
+    path("api/tv/", include("tv.urls")),
 ]
 
 # Local-disk media (dev's STORAGE_BACKEND, see config.settings) needs

@@ -95,6 +95,7 @@ INSTALLED_APPS = [
     "activity_log",
     "alerts",
     "payments",
+    "tv",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

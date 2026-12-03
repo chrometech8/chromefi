@@ -21,6 +21,7 @@ import { MemberDashboardPage } from './MemberDashboardPage.tsx'
 import { MembersPage } from './members/MembersPage.tsx'
 import type { ViewKey } from './navItems.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
+import { TvPage } from './tv/TvPage.tsx'
 import { apiPost } from './api.ts'
 import { useAuthRoute } from './useAuthRoute.ts'
 import { useAuthSession } from './useAuthSession.ts'
@@ -134,6 +135,7 @@ function App() {
         'downloads-esp32',
         'images-flasher',
         'downloads-flasher',
+        'tv',
       ]
       // A member account can't navigate to an admin-only view through the
       // sidebar (it's hidden there too), but nothing stops them from typing
@@ -168,6 +170,7 @@ function App() {
         'downloads-esp32': <DownloadsPage deviceModel="esp32" />,
         'images-flasher': <ImagesPage deviceModel="flasher" />,
         'downloads-flasher': <DownloadsPage deviceModel="flasher" />,
+        tv: <TvPage />,
       }
 
       return (
