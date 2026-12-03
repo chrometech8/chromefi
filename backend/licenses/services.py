@@ -209,6 +209,10 @@ def activate_license(
 
     if license_obj.status in UNUSABLE_STATUSES:
         raise LicenseNotActivatable(license_obj.status)
+    # Past its expires_at but not marked yet (validate_license marks it on
+    # the next check-in): as unusable as one already marked expired.
+    if not is_license_usable(license_obj):
+        raise LicenseNotActivatable(LicenseStatus.EXPIRED)
 
     update_fields = ["status", "last_validated_at"]
     if license_obj.device_id:

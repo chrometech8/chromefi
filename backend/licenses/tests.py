@@ -2,6 +2,7 @@ import datetime
 import shutil
 import tempfile
 
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -341,6 +342,7 @@ class MachineAliasTests(TestCase):
     and on the router, kept in step by the heartbeat."""
 
     def setUp(self):
+        cache.clear()  # activation is rate limited per IP, and the count lives in the cache
         self.member = User.objects.create_user(email="m@example.com", password="pw-1234", role=Role.MEMBER)
         self.other = User.objects.create_user(email="o@example.com", password="x", role=Role.MEMBER)
         self.admin = User.objects.create_user(email="a@example.com", password="x", role=Role.ADMIN)
@@ -436,3 +438,114 @@ class MachineAliasTests(TestCase):
         self.assertEqual(self._rename("x" * 61).status_code, 400)
         self.assertEqual(self._beat(alias='bad"one').status_code, 400)
         self.assertEqual(self._activate(alias="x" * 61).status_code, 400)
+
+
+class LicenseReuseTests(TestCase):
+    """A license key works on one machine at a time: once a router has
+    activated it, no other router can, until the owner releases it or it
+    moves to a new owner - and then the old router loses it."""
+
+    def setUp(self):
+        cache.clear()  # activation is rate limited per IP, and the count lives in the cache
+        self.member = User.objects.create_user(email="m@example.com", password="pw-1234", role=Role.MEMBER)
+        self.buyer = User.objects.create_user(email="b@example.com", password="pw-5678", role=Role.MEMBER)
+        self.license = License.objects.create(owner=self.member)
+        self.mac_a = "AA:BB:CC:DD:EE:0A"
+        self.mac_b = "AA:BB:CC:DD:EE:0B"
+
+    def _activate(self, mac, *, key=None, email="m@example.com", password="pw-1234"):
+        body = {
+            "license_key": key or self.license.license_key,
+            "device_id": mac,
+            "email": email,
+            "password": password,
+        }
+        return self.client.post("/api/licenses/activate/", body, content_type="application/json")
+
+    def _validate(self, mac):
+        body = {"license_key": self.license.license_key, "device_id": mac}
+        return self.client.post("/api/licenses/validate/", body, content_type="application/json")
+
+    def _beat(self, mac):
+        body = {"license_key": self.license.license_key, "device_id": mac}
+        return self.client.post("/api/licenses/heartbeat/", body, content_type="application/json")
+
+    def test_a_used_key_cannot_be_activated_on_another_machine(self):
+        self.assertEqual(self._activate(self.mac_a).status_code, 200)
+        response = self._activate(self.mac_b)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["reason"], "not_found")
+        self.assertEqual(self._validate(self.mac_b).status_code, 404)
+        self.assertEqual(self._beat(self.mac_b).status_code, 404)
+        # The machine that claimed it is untouched.
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.device_id, self.mac_a)
+        self.assertTrue(self._validate(self.mac_a).json()["valid"])
+
+    def test_the_same_machine_can_activate_again(self):
+        # After a hard reset or a reflash the router asks again.
+        self.assertEqual(self._activate(self.mac_a).status_code, 200)
+        self.assertEqual(self._activate(self.mac_a).status_code, 200)
+
+    def test_a_machine_holds_only_one_key(self):
+        self.assertEqual(self._activate(self.mac_a).status_code, 200)
+        second = License.objects.create(owner=self.member)
+        response = self._activate(self.mac_a, key=second.license_key)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["reason"], "device_already_licensed")
+        second.refresh_from_db()
+        self.assertEqual(second.device_id, "")
+
+    def test_someone_elses_key_cannot_be_activated(self):
+        response = self._activate(self.mac_a, email="b@example.com", password="pw-5678")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self._activate(self.mac_a, password="wrong").status_code, 401)
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.device_id, "")
+
+    def test_unusable_keys_cannot_be_activated(self):
+        for status in ("suspended", "revoked", "expired"):
+            with self.subTest(status=status):
+                License.objects.filter(pk=self.license.pk).update(status=status)
+                response = self._activate(self.mac_a)
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.json()["reason"], status)
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.device_id, "")
+
+    def test_a_key_past_its_expiry_date_cannot_be_activated(self):
+        # Still marked active: nothing has checked it in since it lapsed.
+        License.objects.filter(pk=self.license.pk).update(
+            expires_at=timezone.now() - datetime.timedelta(days=1)
+        )
+        response = self._activate(self.mac_a)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["reason"], "expired")
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.device_id, "")
+
+    def test_releasing_moves_the_key_and_the_old_machine_loses_it(self):
+        self.assertEqual(self._activate(self.mac_a).status_code, 200)
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.post(f"/api/licenses/{self.license.id}/revoke/").status_code, 200)
+        self.client.logout()
+        self.assertEqual(self._validate(self.mac_a).status_code, 404)
+        self.assertEqual(self._activate(self.mac_b).status_code, 200)
+        # And it can't be pulled back to the first machine without
+        # releasing it again.
+        self.assertEqual(self._activate(self.mac_a).status_code, 404)
+        self.assertEqual(self._validate(self.mac_a).status_code, 404)
+        self.assertTrue(self._validate(self.mac_b).json()["valid"])
+
+    def test_a_transferred_key_leaves_the_old_owners_machine(self):
+        from licenses.services import accept_transfer_offer, create_transfer_offer
+
+        self.assertEqual(self._activate(self.mac_a).status_code, 200)
+        offer = create_transfer_offer(license_obj=self.license, to_user=self.buyer, created_by=self.member)
+        accept_transfer_offer(offer=offer, accepting_user=self.buyer)
+        self.assertEqual(self._validate(self.mac_a).status_code, 404)
+        # The old owner can't take it back; the new owner can use it.
+        self.assertEqual(self._activate(self.mac_a).status_code, 404)
+        self.assertEqual(
+            self._activate(self.mac_b, email="b@example.com", password="pw-5678").status_code, 200
+        )
