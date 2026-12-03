@@ -1,5 +1,6 @@
 import datetime
 import re
+from typing import NamedTuple
 
 from django.contrib.auth import authenticate
 from django.db import transaction
@@ -182,7 +183,7 @@ def validate_license(*, license_key: str, device_id: str, firmware_version: str 
 
 @transaction.atomic
 def activate_license(
-    *, license_key: str, device_id: str, email: str, password: str
+    *, license_key: str, device_id: str, email: str, password: str, alias: str = ""
 ) -> License:
     """Called by the PisoWifi device itself once its 3-day local trial has
     lapsed (System > License Activation): the operator supplies a license
@@ -218,6 +219,12 @@ def activate_license(
             raise DeviceAlreadyLicensed(device_id)
         license_obj.device_id = device_id
         update_fields.append("device_id")
+
+    # Blank (none typed, or a router re-activating after a reset) keeps the
+    # alias the machine already has.
+    if alias:
+        license_obj.alias = alias
+        update_fields.append("alias")
 
     license_obj.status = LicenseStatus.ACTIVE
     license_obj.last_validated_at = timezone.now()
@@ -692,6 +699,17 @@ def cancel_firmware_update(*, license_obj: License) -> License:
     return license_obj
 
 
+class HeartbeatReply(NamedTuple):
+    # The firmware version the router should update to now, "" for none.
+    update_to: str
+    # The machine's alias as stored here; the router takes it unless it has
+    # a change of its own still to send.
+    alias: str
+    # The alias before this heartbeat renamed the machine (a rename on the
+    # router), or None when it didn't.
+    renamed_from: str | None = None
+
+
 @transaction.atomic
 def record_heartbeat(
     *,
@@ -700,11 +718,19 @@ def record_heartbeat(
     firmware_version: str = "",
     status: dict | None = None,
     update_error: str = "",
-) -> str:
+    alias: str | None = None,
+) -> HeartbeatReply:
     """The router's periodic heartbeat: stores its status report and
-    returns the firmware version it should update to now, or "" for
-    nothing to do. Authenticated like validate_license, by the license_key
-    + device_id pair; never reveals which of the two didn't match.
+    returns what it should do - the firmware version to update to (or ""),
+    and the machine alias. Authenticated like validate_license, by the
+    license_key + device_id pair; never reveals which of the two didn't
+    match.
+
+    alias is sent only when it was changed on the router itself (System
+    page) and not yet delivered; it replaces the alias here. Otherwise the
+    router takes the alias from the reply, which is how an edit on the
+    Machines page reaches it. Only the router's own pending edit overrides,
+    so the two sides can't flip-flop.
 
     An update is handed out once (update_sent_at), then settled by later
     heartbeats: done when the router reports the target version, failed
@@ -746,7 +772,26 @@ def record_heartbeat(
                 error=f"The router didn't finish updating to v{target}; it's still on {current}.",
             )
 
+    renamed_from = None
+    if alias is not None and alias != license_obj.alias:
+        renamed_from = license_obj.alias
+        license_obj.alias = alias
+
     license_obj.save(
-        update_fields=["last_heartbeat_at", "device_status", "firmware_version", *_UPDATE_FIELDS]
+        update_fields=[
+            "last_heartbeat_at",
+            "device_status",
+            "firmware_version",
+            "alias",
+            *_UPDATE_FIELDS,
+        ]
     )
-    return command
+    return HeartbeatReply(update_to=command, alias=license_obj.alias, renamed_from=renamed_from)
+
+
+def set_machine_alias(*, license_obj: License, alias: str) -> License:
+    """The owner (or an admin) renames a machine on the Machines page. The
+    router picks it up from its next heartbeat reply."""
+    license_obj.alias = alias
+    license_obj.save(update_fields=["alias"])
+    return license_obj

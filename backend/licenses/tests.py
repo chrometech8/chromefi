@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import Role, User
+from activity_log.models import ActivityEntry, ActivityVerb
 from downloads.models import DeviceModel, FirmwareImage
 from licenses.models import License
 from licenses.services import firmware_update_available
@@ -142,7 +143,7 @@ class HeartbeatAndRemoteUpdateTests(TestCase):
         return self.client.get("/api/licenses/mine/").json()[0]
 
     def test_heartbeat_stores_status_and_shows_it_to_the_owner(self):
-        self.assertEqual(self._beat().json(), {"update": None})
+        self.assertEqual(self._beat().json()["update"], None)
         row = self._mine()
         self.assertTrue(row["online"])
         self.assertEqual(row["deviceStatus"]["uptimeSecs"], 3600)
@@ -176,10 +177,10 @@ class HeartbeatAndRemoteUpdateTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["remoteUpdate"]["state"], "requested")
 
-        self.assertEqual(self._beat().json(), {"update": {"version": "1.0.21"}})
+        self.assertEqual(self._beat().json()["update"], {"version": "1.0.21"})
         self.assertEqual(self._mine()["remoteUpdate"]["state"], "sent")
         # Never handed out twice, even while the router is still on the old version.
-        self.assertEqual(self._beat().json(), {"update": None})
+        self.assertEqual(self._beat().json()["update"], None)
 
         self._beat(firmware_version="1.0.21")
         row = self._mine()
@@ -195,7 +196,7 @@ class HeartbeatAndRemoteUpdateTests(TestCase):
         row = self._mine()
         self.assertEqual(row["remoteUpdate"]["state"], "idle")
         self.assertEqual(row["remoteUpdate"]["error"], "download failed")
-        self.assertEqual(self._beat().json(), {"update": None})
+        self.assertEqual(self._beat().json()["update"], None)
 
     def test_update_that_never_lands_times_out(self):
         self._beat()
@@ -212,7 +213,7 @@ class HeartbeatAndRemoteUpdateTests(TestCase):
         self._request_update()
         response = self.client.delete(f"/api/licenses/{self.license.id}/firmware-update/")
         self.assertEqual(response.json()["remoteUpdate"]["state"], "idle")
-        self.assertEqual(self._beat().json(), {"update": None})
+        self.assertEqual(self._beat().json()["update"], None)
 
     def test_cannot_cancel_once_sent(self):
         self._beat()
@@ -333,3 +334,105 @@ class MachineIssuesTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
+
+
+class MachineAliasTests(TestCase):
+    """The machine alias: set at activation, editable on the Machines page
+    and on the router, kept in step by the heartbeat."""
+
+    def setUp(self):
+        self.member = User.objects.create_user(email="m@example.com", password="pw-1234", role=Role.MEMBER)
+        self.other = User.objects.create_user(email="o@example.com", password="x", role=Role.MEMBER)
+        self.admin = User.objects.create_user(email="a@example.com", password="x", role=Role.ADMIN)
+        self.license = License.objects.create(owner=self.member)
+        self.mac = "AA:BB:CC:DD:EE:02"
+
+    def _activate(self, **extra):
+        body = {
+            "license_key": self.license.license_key,
+            "device_id": self.mac,
+            "email": "m@example.com",
+            "password": "pw-1234",
+            **extra,
+        }
+        return self.client.post("/api/licenses/activate/", body, content_type="application/json")
+
+    def _beat(self, **extra):
+        body = {"license_key": self.license.license_key, "device_id": self.mac, **extra}
+        return self.client.post("/api/licenses/heartbeat/", body, content_type="application/json")
+
+    def _rename(self, alias, user=None):
+        self.client.force_login(user or self.member)
+        return self.client.patch(
+            f"/api/licenses/{self.license.id}/alias/", {"alias": alias}, content_type="application/json"
+        )
+
+    def test_activation_sets_the_alias_and_returns_it(self):
+        response = self._activate(alias="Branch 2 - Market")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["alias"], "Branch 2 - Market")
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.alias, "Branch 2 - Market")
+
+    def test_activation_without_an_alias_keeps_the_current_one(self):
+        self.license.alias = "Sari-sari store"
+        self.license.save()
+        response = self._activate()
+        self.assertEqual(response.json()["alias"], "Sari-sari store")
+        self._activate(alias="")
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.alias, "Sari-sari store")
+
+    def test_rename_on_the_machines_page_reaches_the_router(self):
+        self._activate(alias="Old name")
+        response = self._rename("Plaza ñ #3")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["alias"], "Plaza ñ #3")
+        # A heartbeat without a pending router edit gets it in the reply...
+        self.assertEqual(self._beat().json()["alias"], "Plaza ñ #3")
+        # ...and doesn't change it.
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.alias, "Plaza ñ #3")
+
+    def test_rename_on_the_router_reaches_the_manager(self):
+        self._activate(alias="Old name")
+        reply = self._beat(alias="Renamed on router").json()
+        self.assertEqual(reply["alias"], "Renamed on router")
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get("/api/licenses/mine/").json()[0]["alias"], "Renamed on router")
+
+    def test_renames_are_logged_once_from_either_side(self):
+        self._activate(alias="Old name")
+        self._rename("From the portal")
+        self._rename("From the portal")  # unchanged: not logged again
+        self._beat(alias="From the router")
+        self._beat()  # no rename
+        details = list(
+            ActivityEntry.objects.filter(verb=ActivityVerb.MACHINE_RENAMED)
+            .order_by("created_at", "id")
+            .values_list("detail", flat=True)
+        )
+        self.assertEqual(
+            details,
+            ['"Old name" -> "From the portal"', '"From the portal" -> "From the router" (on the router)'],
+        )
+
+    def test_router_can_clear_the_alias(self):
+        self._activate(alias="Old name")
+        self.assertEqual(self._beat(alias="").json()["alias"], "")
+
+    def test_only_the_owner_or_an_admin_can_rename(self):
+        self._activate()
+        self.assertEqual(self._rename("Mine now", user=self.other).status_code, 404)
+        self.assertEqual(self._rename("By admin", user=self.admin).status_code, 200)
+        self.license.refresh_from_db()
+        self.assertEqual(self.license.alias, "By admin")
+
+    def test_bad_aliases_are_refused(self):
+        self._activate()
+        self.assertEqual(self._rename('Say "hi"').status_code, 400)
+        self.assertEqual(self._rename("back\\slash").status_code, 400)
+        self.assertEqual(self._rename("tab\there").status_code, 400)
+        self.assertEqual(self._rename("x" * 61).status_code, 400)
+        self.assertEqual(self._beat(alias='bad"one').status_code, 400)
+        self.assertEqual(self._activate(alias="x" * 61).status_code, 400)

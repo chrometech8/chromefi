@@ -8,6 +8,7 @@ from licenses.views import (
     DeviceTrialSeenView,
     HeartbeatView,
     LicenseActivateView,
+    LicenseAliasView,
     LicenseBulkTransferView,
     LicenseDetailView,
     LicenseFirmwareUpdateView,
@@ -42,4 +43,5 @@ urlpatterns = [
     path("<int:pk>/transfer/", LicenseTransferView.as_view()),
     path("<int:pk>/revoke/", LicenseRevokeDeviceView.as_view()),
     path("<int:pk>/firmware-update/", LicenseFirmwareUpdateView.as_view()),
+    path("<int:pk>/alias/", LicenseAliasView.as_view()),
 ]

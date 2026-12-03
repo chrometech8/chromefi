@@ -1,4 +1,5 @@
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
+import { MachineAliasCell } from './licenses/alias.tsx'
 import { FirmwareUpdateAlert, LatestVersionCell } from './licenses/firmware.tsx'
 import { LastSeenCell, LicenseMachineVersionCell, MachineDetails } from './licenses/machine.tsx'
 import type { License } from './licenses/types.ts'
@@ -8,6 +9,7 @@ export function MachinesActivePage() {
   const { licenses, error, replace } = useMachineList('/licenses/machines/active/')
 
   const columns: TableColumn<License>[] = [
+    { key: 'alias', header: 'Alias', render: (l) => <MachineAliasCell license={l} onChange={replace} /> },
     { key: 'deviceId', header: 'Device MAC', render: (l) => <span className="font-mono">{l.deviceId}</span> },
     {
       key: 'machineVersion',
@@ -47,7 +49,7 @@ export function MachinesActivePage() {
             columns={columns}
             rows={licenses}
             getRowKey={(l) => String(l.id)}
-            getRowLabel={(l) => l.deviceId}
+            getRowLabel={(l) => l.alias || l.deviceId}
             renderExpanded={(l) => <MachineDetails license={l} />}
             emptyMessage="No active machines yet."
           />

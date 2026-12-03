@@ -11,6 +11,7 @@ function license(overrides: Partial<License>): License {
     ownerEmail: 'o@example.com',
     ownerName: 'O',
     deviceId: 'AA',
+    alias: '',
     plan: '',
     status: 'active',
     hasPendingTransfer: false,

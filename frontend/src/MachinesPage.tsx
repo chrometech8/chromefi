@@ -1,4 +1,5 @@
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
+import { MachineAliasCell } from './licenses/alias.tsx'
 import { FirmwareUpdateAlert, LatestVersionCell } from './licenses/firmware.tsx'
 import { LastSeenCell, LicenseMachineVersionCell, MachineDetails } from './licenses/machine.tsx'
 import { memberLicenseStatus, type License } from './licenses/types.ts'
@@ -8,6 +9,7 @@ export function MachinesPage() {
   const { licenses, error, replace } = useMachineList('/licenses/mine/')
 
   const columns: TableColumn<License>[] = [
+    { key: 'alias', header: 'Alias', render: (l) => <MachineAliasCell license={l} onChange={replace} /> },
     { key: 'deviceId', header: 'Device MAC', render: (l) => <span className="font-mono">{l.deviceId}</span> },
     { key: 'licenseKey', header: 'License Key', render: (l) => <CopyableValue value={l.licenseKey} label="Copy license key" /> },
     {
@@ -48,7 +50,7 @@ export function MachinesPage() {
             columns={columns}
             rows={machines}
             getRowKey={(l) => String(l.id)}
-            getRowLabel={(l) => l.deviceId}
+            getRowLabel={(l) => l.alias || l.deviceId}
             renderExpanded={(l) => <MachineDetails license={l} />}
             emptyMessage="No machines have activated a license yet."
           />

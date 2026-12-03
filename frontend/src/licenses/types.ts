@@ -8,6 +8,8 @@ export type License = {
   ownerEmail: string | null
   ownerName: string | null
   deviceId: string
+  /** The owner's name for the machine; "" when none. Synced with the router. */
+  alias: string
   plan: string
   status: LicenseStatus
   hasPendingTransfer: boolean

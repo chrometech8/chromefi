@@ -37,6 +37,12 @@ def generate_license_key() -> str:
     return f"{_KEY_PREFIX}{suffix}"
 
 
+# Machine alias: the owner's label, typed on the router too, which sends it
+# inside a hand-built JSON body - so no quotes, backslashes or control
+# characters (see serializers.alias_field).
+ALIAS_MAX_LENGTH = 60
+
+
 class License(models.Model):
     license_key = models.CharField(
         max_length=64, unique=True, default=generate_license_key, editable=False
@@ -65,6 +71,12 @@ class License(models.Model):
         help_text="The PisoWifi router's own MAC address -- set automatically when the device activates "
         "this key.",
     )
+    # The owner's own name for the machine ("Branch 2 - Market"), shown on
+    # the Machines pages. Given in the router's License Activation form and
+    # editable afterwards from either side - the Machines page here or the
+    # router's System page - kept in step by the heartbeat
+    # (licenses.services.record_heartbeat).
+    alias = models.CharField(max_length=ALIAS_MAX_LENGTH, blank=True, default="")
     plan = models.CharField(max_length=100, blank=True)
     status = models.CharField(
         max_length=32, choices=LicenseStatus.choices, default=LicenseStatus.ACTIVE

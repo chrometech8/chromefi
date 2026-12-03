@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from licenses.models import (
+    ALIAS_MAX_LENGTH,
     TRIAL_DURATION,
     DeviceTrialRecord,
     License,
@@ -40,6 +41,7 @@ def serialize_license(license_obj: License, *, latest_firmware: str | None = Non
         "ownerEmail": license_obj.owner.email if license_obj.owner_id else None,
         "ownerName": license_obj.owner.name if license_obj.owner_id else None,
         "deviceId": license_obj.device_id,
+        "alias": license_obj.alias,
         "plan": license_obj.plan,
         "status": license_obj.status,
         # True while a transfer offer is awaiting the recipient's
@@ -151,6 +153,19 @@ def _firmware_version_field() -> serializers.CharField:
     )
 
 
+def alias_field(**kwargs) -> serializers.CharField:
+    # A machine alias (License.alias). The router builds its JSON by hand
+    # and shows the alias in its own pages, so no quotes, backslashes or
+    # control characters; anything else (accents, ñ, emoji) is fine.
+    return serializers.RegexField(
+        r'^[^"\\\x00-\x1f\x7f]*$',
+        max_length=ALIAS_MAX_LENGTH,
+        allow_blank=True,
+        error_messages={"invalid": "Use letters, numbers and punctuation, without quotes or backslashes."},
+        **kwargs,
+    )
+
+
 class LicenseValidateSerializer(serializers.Serializer):
     license_key = serializers.CharField()
     device_id = serializers.CharField()
@@ -197,6 +212,9 @@ class HeartbeatSerializer(serializers.Serializer):
     # Set by the router when an update it was sent failed before flashing
     # (download, image check); a short fixed message from the firmware.
     update_error = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    # Only when the alias was changed on the router and not yet delivered
+    # (see licenses.services.record_heartbeat); absent otherwise.
+    alias = alias_field(required=False)
 
 
 class DeviceTrialSeenSerializer(serializers.Serializer):
@@ -216,6 +234,13 @@ class LicenseActivateSerializer(serializers.Serializer):
     device_id = serializers.CharField()
     email = serializers.EmailField()
     password = serializers.CharField(trim_whitespace=False)
+    # The machine's name, from the router's activation form; blank keeps
+    # the current one.
+    alias = alias_field(required=False, default="")
+
+
+class MachineAliasSerializer(serializers.Serializer):
+    alias = alias_field()
 
 
 class LicenseTransferSerializer(serializers.Serializer):

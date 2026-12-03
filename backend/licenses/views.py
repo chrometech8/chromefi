@@ -29,6 +29,7 @@ from licenses.serializers import (
     LicenseStatusUpdateSerializer,
     LicenseTransferSerializer,
     LicenseValidateSerializer,
+    MachineAliasSerializer,
     serialize_license,
     serialize_offer,
     serialize_transfer_log,
@@ -61,6 +62,7 @@ from licenses.services import (
     release_license_device,
     request_firmware_update,
     set_license_status,
+    set_machine_alias,
     validate_license,
 )
 
@@ -405,6 +407,30 @@ class LicenseRevokeDeviceView(APIView):
         return Response(serialize_license(license_obj))
 
 
+class LicenseAliasView(APIView):
+    """Rename a machine from the Machines page (owner, or any admin). The
+    router takes the new alias from its next heartbeat reply."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        license_obj = License.objects.select_related("owner").filter(pk=pk).first()
+        if license_obj is None or not _owns_or_admin(request, license_obj):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        body = MachineAliasSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        old_alias = license_obj.alias
+        license_obj = set_machine_alias(license_obj=license_obj, alias=body.validated_data["alias"])
+        if license_obj.alias != old_alias:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.MACHINE_RENAMED,
+                target_label=license_obj.license_key,
+                detail=f'"{old_alias}" -> "{license_obj.alias}"',
+            )
+        return Response(serialize_license(license_obj))
+
+
 class LicenseFirmwareUpdateView(APIView):
     """"Update now" on the Machines pages (owner, or any admin): POST
     queues an update to the latest published router firmware, which the
@@ -547,10 +573,22 @@ class HeartbeatView(APIView):
         body = HeartbeatSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         try:
-            update_to = record_heartbeat(**body.validated_data)
+            reply = record_heartbeat(**body.validated_data)
         except LicenseNotFound:
             return Response({"reason": "not_found"}, status=status.HTTP_404_NOT_FOUND)
-        return Response({"update": {"version": update_to} if update_to else None})
+        if reply.renamed_from is not None:
+            log_activity(
+                actor=None,  # the router itself
+                verb=ActivityVerb.MACHINE_RENAMED,
+                target_label=body.validated_data["license_key"],
+                detail=f'"{reply.renamed_from}" -> "{reply.alias}" (on the router)',
+            )
+        return Response(
+            {
+                "update": {"version": reply.update_to} if reply.update_to else None,
+                "alias": reply.alias,
+            }
+        )
 
 
 class DeviceTrialSeenView(APIView):
@@ -625,5 +663,6 @@ class LicenseActivateView(APIView):
                 "valid": True,
                 "status": license_obj.status,
                 "expiresAt": license_obj.expires_at.isoformat() if license_obj.expires_at else None,
+                "alias": license_obj.alias,
             }
         )
