@@ -2,6 +2,37 @@
 
 Licensing console for the ChromeFi PisoWifi fleet. Django 6 + DRF backend, Vite + React 19 + TypeScript frontend, standard email/password auth -- architecture mirrors Chromedia's internal Nexus tool; the auth/email system is ported from ChromeTAB's own working setup (`info@chrome-technology.com`).
 
+## Pushing changes
+
+Commit straight to `main`: no feature branches, no pull requests. GitHub never merges a pushed branch by itself, so work pushed anywhere else doesn't reach `main`, and CI (`ci.yml`) only checks it as a branch.
+
+Once per clone (WSL), so `git pull` rebases instead of stopping with "divergent branches":
+
+```sh
+git config pull.rebase true
+```
+
+Every push:
+
+```sh
+git status -sb   # first line must read: ## main...origin/main
+git pull
+git push
+```
+
+Signs it went to the wrong place: `git push` prints `* [new branch]`, or GitHub shows a yellow "had recent pushes ... Compare & pull request" banner. To move a side branch (here `feat/x`) onto `main`:
+
+```sh
+git checkout main
+git pull
+git merge --ff-only feat/x      # refused? main moved: see below
+git push
+git branch -d feat/x
+git push origin --delete feat/x  # only if the branch was pushed
+```
+
+If `--ff-only` refuses, put the branch on top of `main` first, then repeat the merge: `git checkout feat/x && git rebase main && git checkout main`.
+
 ## Local dev
 
 Two ways to run the backend/frontend locally -- pick one, don't run both at once (they'd fight over ports 8010/3100).

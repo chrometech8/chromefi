@@ -10,6 +10,6 @@ Match the rigor to the decision, not every task to the same process. A design or
 
 **Skills** (`.claude/skills/`): `run-local` starts the stack and opens the app, `verify-backend` checks endpoints through a throwaway SQLite harness, `pre-push` reproduces CI locally. Use them instead of rediscovering those steps.
 
-**Git.** The user pulls and pushes; don't push from the session. Never run a destructive git command (`reset --hard`, `checkout -- .`, `clean -fd`, force-push) unless explicitly asked. Never put a secret value (tokens, passwords, shared secrets) in a commit message, a doc, or any output sent to an external service.
+**Git.** Commit straight to `main`, never a feature branch or PR; if the checkout is on another branch, ask before moving the work to `main` (README "Pushing changes"). The user pulls and pushes; don't push from the session. Never run a destructive git command (`reset --hard`, `checkout -- .`, `clean -fd`, force-push) unless explicitly asked. Never put a secret value (tokens, passwords, shared secrets) in a commit message, a doc, or any output sent to an external service.
 
 `.claude/settings.local.json` is personal and gitignored. A contributor's own personal tooling or preferences don't belong in this directory.
