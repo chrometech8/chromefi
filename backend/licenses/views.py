@@ -51,6 +51,7 @@ from licenses.services import (
     decline_transfer_offer,
     generate_licenses,
     is_license_usable,
+    latest_router_firmware_version,
     record_device_trial_seen,
     release_license_device,
     set_license_status,
@@ -99,7 +100,8 @@ class LicenseListCreateView(APIView):
                 | Q(device_id__icontains=query)
                 | Q(owner__email__icontains=query)
             )
-        return Response([serialize_license(lic) for lic in licenses])
+        latest = latest_router_firmware_version()
+        return Response([serialize_license(lic, latest_firmware=latest) for lic in licenses])
 
     def post(self, request):
         body = LicenseGenerateSerializer(data=request.data)
@@ -129,7 +131,8 @@ class AdminActiveMachinesView(APIView):
             .filter(status=LicenseStatus.ACTIVE)
             .exclude(device_id="")
         )
-        return Response([serialize_license(lic) for lic in licenses])
+        latest = latest_router_firmware_version()
+        return Response([serialize_license(lic, latest_firmware=latest) for lic in licenses])
 
 
 class AdminTrialMachinesView(APIView):
@@ -147,9 +150,12 @@ class AdminTrialMachinesView(APIView):
             lic.device_id: lic
             for lic in License.objects.filter(device_id__in=[r.device_mac for r in records])
         }
+        latest = latest_router_firmware_version()
         return Response(
             [
-                serialize_trial_record(record, linked_license=licenses_by_mac.get(record.device_mac))
+                serialize_trial_record(
+                    record, linked_license=licenses_by_mac.get(record.device_mac), latest_firmware=latest
+                )
                 for record in records
             ]
         )
@@ -170,7 +176,8 @@ class MyLicensesView(APIView):
             licenses = licenses.filter(
                 Q(license_key__icontains=query) | Q(device_id__icontains=query)
             )
-        return Response([serialize_license(lic) for lic in licenses])
+        latest = latest_router_firmware_version()
+        return Response([serialize_license(lic, latest_firmware=latest) for lic in licenses])
 
 
 class LicenseDetailView(APIView):
@@ -496,7 +503,9 @@ class DeviceTrialSeenView(APIView):
             body.validated_data["started_at"], tz=datetime.UTC
         )
         authoritative = record_device_trial_seen(
-            device_mac=body.validated_data["device_id"], started_at=started_at
+            device_mac=body.validated_data["device_id"],
+            started_at=started_at,
+            firmware_version=body.validated_data["firmware_version"],
         )
         return Response({"started_at": int(authoritative.timestamp())})
 

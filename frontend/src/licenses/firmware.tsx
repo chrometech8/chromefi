@@ -1,0 +1,52 @@
+import { Alert, Badge } from '@ds'
+import { firmwareSummary } from './firmwareSummary.ts'
+import type { FirmwareStatus } from './types.ts'
+
+/** Table cell: the running version plus whether it needs an update. */
+export function FirmwareCell({ row }: { row: FirmwareStatus }) {
+  if (row.updateAvailable === null) {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <span className="opacity-70">Not reported</span>
+        <Badge tone="warning">Update recommended</Badge>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span className="font-mono">v{row.firmwareVersion}</span>
+      {row.updateAvailable ? (
+        <Badge tone="warning">Update to v{row.latestFirmwareVersion}</Badge>
+      ) : (
+        <Badge tone="success">Up to date</Badge>
+      )}
+    </div>
+  )
+}
+
+const HOW_TO_UPDATE =
+  'To update: on the router’s admin page (http://10.0.0.1/admin/), open System → Firmware Update, press Check for Updates, then Update to the new version. The router restarts, so update when few customers are online.'
+
+/** Banner above a machine list or dashboard; nothing when all are current. */
+export function FirmwareUpdateAlert({ rows, scope }: { rows: FirmwareStatus[]; scope: 'mine' | 'fleet' }) {
+  const { behind, unknown, latest } = firmwareSummary(rows)
+  if (behind + unknown === 0 || !latest) return null
+  const total = behind + unknown
+  const whose = scope === 'mine' ? 'of your machines' : 'machines'
+  return (
+    <Alert tone="warning">
+      <div className="flex flex-col gap-1">
+        <span className="font-medium">
+          {total} {whose} {total === 1 ? 'needs' : 'need'} a firmware update. The latest is v{latest}.
+        </span>
+        {unknown > 0 && (
+          <span>
+            {unknown === 1 ? '1 machine runs' : `${unknown} machines run`} firmware too old to report its version, so
+            it shows as “Not reported” until it’s updated.
+          </span>
+        )}
+        <span>{HOW_TO_UPDATE}</span>
+      </div>
+    </Alert>
+  )
+}

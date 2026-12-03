@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Card, Spinner, Text } from '@ds'
 import { apiGet } from './api.ts'
+import { FirmwareUpdateAlert } from './licenses/firmware.tsx'
 import type { License } from './licenses/types.ts'
 import type { SessionUser } from './useAuthSession.ts'
 
@@ -39,6 +40,7 @@ export function MemberDashboardPage({ user }: { user: SessionUser }) {
   return (
     <div className="flex flex-col gap-6">
       <Text variant="display">Welcome, {user.name || user.email}</Text>
+      <FirmwareUpdateAlert rows={licenses.filter((l) => l.status === 'active' && l.deviceId !== '')} scope="mine" />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         {stats.map((stat) => (
           <Card key={stat.label}>

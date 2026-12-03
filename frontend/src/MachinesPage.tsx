@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from './api.ts'
+import { FirmwareCell, FirmwareUpdateAlert } from './licenses/firmware.tsx'
 import { memberLicenseStatus, type License } from './licenses/types.ts'
 
 const columns: TableColumn<License>[] = [
@@ -19,6 +20,7 @@ const columns: TableColumn<License>[] = [
     header: 'Last Seen',
     render: (l) => (l.lastValidatedAt ? new Date(l.lastValidatedAt).toLocaleString() : 'Never'),
   },
+  { key: 'firmware', header: 'Firmware', render: (l) => <FirmwareCell row={l} /> },
 ]
 
 export function MachinesPage() {
@@ -45,6 +47,8 @@ export function MachinesPage() {
 
       {error && <Alert tone="danger">Could not load your machines ({error}).</Alert>}
       {!licenses && !error && <Spinner fullPage />}
+
+      {machines && <FirmwareUpdateAlert rows={machines.filter((l) => l.status === 'active')} scope="mine" />}
 
       {machines && (
         <Card>

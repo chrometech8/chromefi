@@ -74,6 +74,12 @@ class License(models.Model):
         null=True, blank=True, help_text="Blank means it never expires."
     )
     last_validated_at = models.DateTimeField(null=True, blank=True)
+    # The ChromeFi firmware version the router reported on its last
+    # check-in (licenses.services.validate_license). Blank until a router
+    # running firmware new enough to send it checks in. Compared against
+    # the latest published router image to flag machines that need an
+    # update (licenses.services.firmware_update_available).
+    firmware_version = models.CharField(max_length=50, blank=True, default="")
     notes = models.TextField(blank=True)
 
     class Meta:
@@ -206,6 +212,10 @@ class DeviceTrialRecord(models.Model):
     device_mac = models.CharField(max_length=32, unique=True)
     trial_started_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
+    # Firmware version reported with the router's latest trial-seen call
+    # (blank for firmware too old to send it), same meaning as
+    # License.firmware_version.
+    firmware_version = models.CharField(max_length=50, blank=True, default="")
 
     def __str__(self) -> str:
         return f"{self.device_mac} (trial started {self.trial_started_at.isoformat()})"

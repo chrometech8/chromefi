@@ -15,6 +15,17 @@ export type License = {
   expiresAt: string | null
   lastValidatedAt: string | null
   notes: string
+} & FirmwareStatus
+
+/** The router's reported firmware against the latest published router
+ * image (backend licenses.services.firmware_update_available). */
+export type FirmwareStatus = {
+  /** '' until the router runs firmware new enough to report it. */
+  firmwareVersion: string
+  /** '' when no router image is published. */
+  latestFirmwareVersion: string
+  /** null = version not reported (older firmware). */
+  updateAvailable: boolean | null
 }
 
 /** Date+time in Philippine time regardless of the viewer's own system
@@ -69,7 +80,7 @@ export type DeviceTrialRecord = {
   firstSeenAt: string
   licenseKey: string | null
   licenseStatus: LicenseStatus | null
-}
+} & FirmwareStatus
 
 export type BadgeTone = 'neutral' | 'accent' | 'success' | 'danger' | 'warning'
 

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Alert, Card, Spinner, Text } from '@ds'
 import { apiGet } from './api.ts'
+import { FirmwareUpdateAlert } from './licenses/firmware.tsx'
+import { firmwareSummary } from './licenses/firmwareSummary.ts'
 import type { License, LicenseStatus } from './licenses/types.ts'
 
 type Stat = { label: string; value: number }
@@ -27,17 +29,22 @@ export function DashboardPage() {
   }
 
   const countByStatus = (status: LicenseStatus) => licenses.filter((lic) => lic.status === status).length
+  // Machines in service: active license, activated on a router.
+  const machines = licenses.filter((lic) => lic.status === 'active' && lic.deviceId !== '')
+  const firmware = firmwareSummary(machines)
   const stats: Stat[] = [
     { label: 'Total licenses', value: licenses.length },
     { label: 'Active', value: countByStatus('active') },
     { label: 'Unassigned', value: licenses.filter((lic) => !lic.ownerEmail).length },
     { label: 'Suspended / Revoked', value: countByStatus('suspended') + countByStatus('revoked') },
+    { label: 'Machines needing update', value: firmware.behind + firmware.unknown },
   ]
 
   return (
     <div className="flex flex-col gap-6">
       <Text variant="display">Dashboard</Text>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <FirmwareUpdateAlert rows={machines} scope="fleet" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         {stats.map((stat) => (
           <Card key={stat.label}>
             <Text variant="caption" muted>

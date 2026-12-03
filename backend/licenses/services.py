@@ -1,10 +1,12 @@
 import datetime
+import re
 
 from django.contrib.auth import authenticate
 from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import User
+from downloads.models import DeviceModel, FirmwareImage
 from licenses.models import (
     DeviceTrialRecord,
     License,
@@ -103,8 +105,51 @@ def is_license_usable(license_obj: License) -> bool:
     return not (license_obj.expires_at and license_obj.expires_at <= timezone.now())
 
 
+# Every licensed machine today is this router model; a second model would
+# need its own reported model to pick the right image here.
+ROUTER_DEVICE_MODEL = DeviceModel.COMFAST_EW71
+
+_VERSION_RE = re.compile(r"\d+(?:\.\d+)*")
+
+
+def latest_router_firmware_version() -> str:
+    """Version label of the newest active router image -- the same one the
+    router's own Firmware Update check is offered (downloads.views.
+    LatestFirmwareImageView). Blank when nothing is published."""
+    image = (
+        FirmwareImage.objects.filter(device_model=ROUTER_DEVICE_MODEL, is_active=True)
+        .order_by("-uploaded_at")
+        .only("version")
+        .first()
+    )
+    return image.version.strip() if image else ""
+
+
+def _version_tuple(version: str) -> tuple[int, ...] | None:
+    match = _VERSION_RE.fullmatch(version.strip().lstrip("vV"))
+    return tuple(int(part) for part in match.group(0).split(".")) if match else None
+
+
+def firmware_update_available(current: str, latest: str) -> bool | None:
+    """True if a machine on `current` should update to `latest`. None when
+    the machine hasn't reported a version (firmware older than the check-in
+    that sends it), so callers can say "unknown" rather than guess. Numeric
+    versions compare part by part (1.0.9 < 1.0.18); anything else falls
+    back to "differs", which is what the router's own update check does."""
+    current, latest = current.strip(), latest.strip()
+    if not current:
+        return None
+    if not latest:
+        return False
+    a, b = _version_tuple(current), _version_tuple(latest)
+    if a is None or b is None:
+        return current != latest
+    width = max(len(a), len(b))
+    return a + (0,) * (width - len(a)) < b + (0,) * (width - len(b))
+
+
 @transaction.atomic
-def validate_license(*, license_key: str, device_id: str) -> License:
+def validate_license(*, license_key: str, device_id: str, firmware_version: str = "") -> License:
     """Called by the router itself on boot and periodically after -- the one
     place "is this device still licensed" gets decided, so the admin list's
     own status column and a router's own go/no-go check can never disagree
@@ -128,6 +173,9 @@ def validate_license(*, license_key: str, device_id: str) -> License:
         license_obj.status = LicenseStatus.EXPIRED
 
     license_obj.last_validated_at = timezone.now()
+    # Older firmware doesn't send it: keep whatever was last reported.
+    if firmware_version:
+        license_obj.firmware_version = firmware_version
     license_obj.save()
     return license_obj
 
@@ -345,7 +393,7 @@ def decline_transfer_offer(*, offer: LicenseTransferOffer, declining_user: User)
 
 @transaction.atomic
 def record_device_trial_seen(
-    *, device_mac: str, started_at: datetime.datetime
+    *, device_mac: str, started_at: datetime.datetime, firmware_version: str = ""
 ) -> datetime.datetime:
     """Registers (or corrects) this router's earliest-known trial start --
     the one server-side defense against a factory-reset-style reflash
@@ -367,7 +415,13 @@ def record_device_trial_seen(
     record, created = DeviceTrialRecord.objects.select_for_update().get_or_create(
         device_mac=device_mac, defaults={"trial_started_at": started_at}
     )
+    changed = []
     if not created and started_at < record.trial_started_at:
         record.trial_started_at = started_at
-        record.save(update_fields=["trial_started_at"])
+        changed.append("trial_started_at")
+    if firmware_version and firmware_version != record.firmware_version:
+        record.firmware_version = firmware_version
+        changed.append("firmware_version")
+    if changed:
+        record.save(update_fields=changed)
     return record.trial_started_at

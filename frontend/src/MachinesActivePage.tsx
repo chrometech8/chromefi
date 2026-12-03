@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from './api.ts'
+import { FirmwareCell, FirmwareUpdateAlert } from './licenses/firmware.tsx'
 import type { License } from './licenses/types.ts'
 
 export function MachinesActivePage() {
@@ -18,6 +19,7 @@ export function MachinesActivePage() {
 
   const columns: TableColumn<License>[] = [
     { key: 'deviceId', header: 'Device MAC', render: (l) => <span className="font-mono">{l.deviceId}</span> },
+    { key: 'firmware', header: 'Firmware', render: (l) => <FirmwareCell row={l} /> },
     {
       key: 'ownerEmail',
       header: 'Owner',
@@ -45,6 +47,8 @@ export function MachinesActivePage() {
 
       {error && <Alert tone="danger">Could not load machines ({error}).</Alert>}
       {!licenses && !error && <Spinner fullPage />}
+
+      {licenses && <FirmwareUpdateAlert rows={licenses} scope="fleet" />}
 
       {licenses && (
         <Card>

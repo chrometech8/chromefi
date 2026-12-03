@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from './api.ts'
+import { FirmwareCell } from './licenses/firmware.tsx'
 import type { DeviceTrialRecord } from './licenses/types.ts'
 
 export function MachinesTrialPage() {
@@ -18,6 +19,7 @@ export function MachinesTrialPage() {
 
   const columns: TableColumn<DeviceTrialRecord>[] = [
     { key: 'deviceMac', header: 'Device MAC', render: (r) => <span className="font-mono">{r.deviceMac}</span> },
+    { key: 'firmware', header: 'Firmware', render: (r) => <FirmwareCell row={r} /> },
     { key: 'trialStartedAt', header: 'Trial Started', render: (r) => new Date(r.trialStartedAt).toLocaleString() },
     { key: 'trialEndsAt', header: 'Trial Ends', render: (r) => new Date(r.trialEndsAt).toLocaleString() },
     {

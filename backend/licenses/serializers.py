@@ -11,9 +11,23 @@ from licenses.models import (
     LicenseTransferOffer,
     TransferOfferStatus,
 )
+from licenses.services import firmware_update_available, latest_router_firmware_version
 
 
-def serialize_license(license_obj: License) -> dict:
+def _firmware_fields(firmware_version: str, latest_firmware: str) -> dict:
+    return {
+        "firmwareVersion": firmware_version,
+        "latestFirmwareVersion": latest_firmware,
+        # True / False, or None when the router hasn't reported a version.
+        "updateAvailable": firmware_update_available(firmware_version, latest_firmware),
+    }
+
+
+def serialize_license(license_obj: License, *, latest_firmware: str | None = None) -> dict:
+    """latest_firmware: the latest published router version, looked up once
+    by list views and passed in; looked up here when omitted."""
+    if latest_firmware is None:
+        latest_firmware = latest_router_firmware_version()
     return {
         "id": license_obj.id,
         "licenseKey": license_obj.license_key,
@@ -34,11 +48,14 @@ def serialize_license(license_obj: License) -> dict:
         "lastValidatedAt": (
             license_obj.last_validated_at.isoformat() if license_obj.last_validated_at else None
         ),
+        **_firmware_fields(license_obj.firmware_version, latest_firmware),
         "notes": license_obj.notes,
     }
 
 
-def serialize_trial_record(record: DeviceTrialRecord, *, linked_license: License | None) -> dict:
+def serialize_trial_record(
+    record: DeviceTrialRecord, *, linked_license: License | None, latest_firmware: str = ""
+) -> dict:
     """linked_license is whatever License row (if any) this same MAC has
     since activated -- passed in by the view rather than queried here so a
     list of these can be built with one extra query total instead of one
@@ -53,6 +70,7 @@ def serialize_trial_record(record: DeviceTrialRecord, *, linked_license: License
         "firstSeenAt": record.created_at.isoformat(),
         "licenseKey": linked_license.license_key if linked_license else None,
         "licenseStatus": linked_license.status if linked_license else None,
+        **_firmware_fields(record.firmware_version, latest_firmware),
     }
 
 
@@ -64,13 +82,23 @@ class LicenseStatusUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=LicenseStatus.choices)
 
 
+def _firmware_version_field() -> serializers.CharField:
+    # Optional: firmware older than this field doesn't send it. Public,
+    # unauthenticated endpoints, so only version-label characters get in.
+    return serializers.RegexField(
+        r"^[A-Za-z0-9._+-]*$", max_length=50, required=False, allow_blank=True, default=""
+    )
+
+
 class LicenseValidateSerializer(serializers.Serializer):
     license_key = serializers.CharField()
     device_id = serializers.CharField()
+    firmware_version = _firmware_version_field()
 
 
 class DeviceTrialSeenSerializer(serializers.Serializer):
     device_id = serializers.CharField(max_length=32)
+    firmware_version = _firmware_version_field()
     # Unix epoch seconds, matching the router's own `now()` (date +%s) --
     # not a DateTimeField, since the firmware side has no ISO formatting
     # helper and plain integer arithmetic is all license.sh already does.
