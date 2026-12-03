@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Badge, Card, CopyableValue, Spinner, Table, Text, type TableColumn } from '@ds'
 import { apiGet } from './api.ts'
-import { FirmwareCell, FirmwareUpdateAlert } from './licenses/firmware.tsx'
+import { FirmwareUpdateAlert, LatestVersionCell, MachineVersionCell } from './licenses/firmware.tsx'
 import { memberLicenseStatus, type License } from './licenses/types.ts'
 
 const columns: TableColumn<License>[] = [
@@ -20,7 +20,8 @@ const columns: TableColumn<License>[] = [
     header: 'Last Seen',
     render: (l) => (l.lastValidatedAt ? new Date(l.lastValidatedAt).toLocaleString() : 'Never'),
   },
-  { key: 'firmware', header: 'Firmware', render: (l) => <FirmwareCell row={l} /> },
+  { key: 'machineVersion', header: 'Machine Version', render: (l) => <MachineVersionCell row={l} /> },
+  { key: 'latestVersion', header: 'Latest Version', render: (l) => <LatestVersionCell row={l} /> },
 ]
 
 export function MachinesPage() {

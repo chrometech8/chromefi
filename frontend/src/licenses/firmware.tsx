@@ -2,26 +2,28 @@ import { Alert, Badge } from '@ds'
 import { firmwareSummary } from './firmwareSummary.ts'
 import type { FirmwareStatus } from './types.ts'
 
-/** Table cell: the running version plus whether it needs an update. */
-export function FirmwareCell({ row }: { row: FirmwareStatus }) {
-  if (row.updateAvailable === null) {
-    return (
-      <div className="flex flex-col items-start gap-1">
-        <span className="opacity-70">Not reported</span>
-        <Badge tone="warning">Update recommended</Badge>
-      </div>
-    )
-  }
+/** "Machine Version" cell: the version the router runs, and whether it's current. */
+export function MachineVersionCell({ row }: { row: FirmwareStatus }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      <span className="font-mono">v{row.firmwareVersion}</span>
-      {row.updateAvailable ? (
-        <Badge tone="warning">Update to v{row.latestFirmwareVersion}</Badge>
+      {row.firmwareVersion ? (
+        <span className="font-mono">v{row.firmwareVersion}</span>
       ) : (
+        <span className="opacity-70">Not reported</span>
+      )}
+      {row.updateAvailable === false ? (
         <Badge tone="success">Up to date</Badge>
+      ) : (
+        <Badge tone="warning">Update recommended</Badge>
       )}
     </div>
   )
+}
+
+/** "Latest Version" cell: the newest published router firmware. */
+export function LatestVersionCell({ row }: { row: FirmwareStatus }) {
+  if (!row.latestFirmwareVersion) return <span className="opacity-70">None published</span>
+  return <span className="font-mono">v{row.latestFirmwareVersion}</span>
 }
 
 const HOW_TO_UPDATE =
