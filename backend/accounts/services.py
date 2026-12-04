@@ -72,7 +72,7 @@ def set_member_role(*, target: User, role: str) -> User:
     through to the CLI."""
     if (
         target.role == Role.ADMIN
-        and role == Role.MEMBER
+        and role != Role.ADMIN
         and not User.objects.filter(role=Role.ADMIN).exclude(pk=target.pk).exists()
     ):
         raise LastAdminError

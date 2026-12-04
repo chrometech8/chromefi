@@ -14,10 +14,11 @@ type Result = GoToResult | MemberResult | LicenseResult
 
 export type GlobalSearchProps = {
   isAdmin: boolean
+  isTechnician: boolean
   onNavigate: (view: ViewKey) => void
 }
 
-export function GlobalSearch({ isAdmin, onNavigate }: GlobalSearchProps) {
+export function GlobalSearch({ isAdmin, isTechnician, onNavigate }: GlobalSearchProps) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -32,7 +33,7 @@ export function GlobalSearch({ isAdmin, onNavigate }: GlobalSearchProps) {
   const members = entityQueryTooShort ? [] : rawMembers
   const licenses = entityQueryTooShort ? [] : rawLicenses
 
-  const goToResults: GoToResult[] = getSearchableNavItems(isAdmin)
+  const goToResults: GoToResult[] = getSearchableNavItems(isAdmin, isTechnician)
     .filter((item) => trimmed === '' || item.label.toLowerCase().includes(trimmed.toLowerCase()))
     .slice(0, MAX_RESULTS_PER_SECTION)
     .map((item) => ({ type: 'goto', ...item }))

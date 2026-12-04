@@ -6,6 +6,14 @@ from django.db import models
 class Role(models.TextChoices):
     ADMIN = "admin", "Admin"
     MEMBER = "member", "Member"
+    # A member account that may also use the ChromeFi Flasher's return-to-
+    # stock tool and see COMFAST's stock image (downloads.models.
+    # RESTRICTED_DEVICE_MODELS). Otherwise exactly a member: no admin area.
+    TECHNICIAN = "technician", "Technician"
+
+
+# Roles allowed to see and use the stock firmware (return to stock).
+STOCK_FIRMWARE_ROLES = frozenset({Role.ADMIN, Role.TECHNICIAN})
 
 
 class UserManager(BaseUserManager):

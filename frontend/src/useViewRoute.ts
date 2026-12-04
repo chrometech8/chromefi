@@ -17,6 +17,8 @@ function viewFromPath(pathname: string): ViewKey {
   if (pathname === '/downloads-esp32') return 'downloads-esp32'
   if (pathname === '/images-flasher') return 'images-flasher'
   if (pathname === '/downloads-flasher') return 'downloads-flasher'
+  if (pathname === '/images-comfast-ew71-stock') return 'images-comfast-ew71-stock'
+  if (pathname === '/downloads-comfast-ew71-stock') return 'downloads-comfast-ew71-stock'
   if (pathname === '/tv') return 'tv'
   return 'dashboard'
 }

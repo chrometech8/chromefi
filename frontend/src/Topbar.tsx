@@ -10,6 +10,7 @@ import type { SessionUser } from './useAuthSession.ts'
  * its own lookup rather than reusing roleBadges keyed by Role. */
 function accountBadge(user: SessionUser): { label: string; tone: BadgeTone } {
   if (user.role === 'admin') return { label: 'Admin', tone: 'accent' }
+  if (user.role === 'technician') return { label: 'Technician', tone: 'accent' }
   return user.isDistributor ? { label: 'Distributor Account', tone: 'success' } : { label: 'Regular Account', tone: 'neutral' }
 }
 
@@ -42,7 +43,7 @@ export function Topbar({ user, onMenuToggle, onNavigate, signingOut, onSignOut }
           every breakpoint, not tucked into the sidebar. */}
       <BrandMark className="size-[28px] shrink-0" />
 
-      <GlobalSearch isAdmin={user.role === 'admin'} onNavigate={onNavigate} />
+      <GlobalSearch isAdmin={user.role === 'admin'} isTechnician={user.role === 'technician'} onNavigate={onNavigate} />
 
       <div className="flex items-center gap-3">
         <Badge tone={badge.tone}>{badge.label}</Badge>

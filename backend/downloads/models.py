@@ -28,6 +28,17 @@ class DeviceModel(models.TextChoices):
     # model/upload/ingest/Downloads-page machinery rather than building a
     # second one for what's still "a build artifact a customer downloads."
     FLASHER = "flasher", "ChromeFi Flasher"
+    # COMFAST's own stock firmware (dumped from a factory-fresh Puya unit),
+    # used only by the Flasher's return-to-stock tool. Only admins and
+    # technicians (accounts.models.STOCK_FIRMWARE_ROLES) see it; never
+    # served by the router-facing /latest/. The Flasher gets it through
+    # downloads.views.StockFirmwareView, which also needs the router's
+    # license to be active (downloads.services.authorize_stock_firmware).
+    COMFAST_EW71_STOCK = "comfast_ew71_stock", "Comfast EW-71 Stock"
+
+
+# Device models only STOCK_FIRMWARE_ROLES (admin, technician) may see.
+RESTRICTED_DEVICE_MODELS = frozenset({DeviceModel.COMFAST_EW71_STOCK})
 
 
 def validate_firmware_size(file) -> None:

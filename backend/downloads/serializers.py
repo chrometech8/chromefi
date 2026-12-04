@@ -41,3 +41,8 @@ class FirmwareImagePatchSerializer(serializers.Serializer):
     is_active = serializers.BooleanField(required=False)
     version = serializers.CharField(max_length=50, required=False, allow_blank=True)
     notes = serializers.CharField(max_length=20000, required=False, allow_blank=True)
+
+
+class StockFirmwareRequestSerializer(serializers.Serializer):
+    license_key = serializers.CharField(max_length=64)
+    device_id = serializers.CharField(max_length=255)

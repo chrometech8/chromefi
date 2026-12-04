@@ -32,9 +32,11 @@ const ADMIN_ONLY_VIEWS = new Set<ViewKey>([
   'images-comfast-ew71',
   'images-esp32',
   'images-flasher',
+  'images-comfast-ew71-stock',
   'machines-active',
   'machines-trial',
 ])
+const TECHNICIAN_ONLY_VIEWS = new Set<ViewKey>(['downloads-comfast-ew71-stock'])
 const MEMBER_ONLY_VIEWS = new Set<ViewKey>([
   'downloads-comfast-ew71',
   'downloads-esp32',
@@ -117,6 +119,7 @@ function App() {
       )
     case 'authenticated': {
       const isAdmin = session.user.role === 'admin'
+      const isTechnician = session.user.role === 'technician'
 
       const knownViews: ViewKey[] = [
         'dashboard',
@@ -135,6 +138,8 @@ function App() {
         'downloads-esp32',
         'images-flasher',
         'downloads-flasher',
+        'images-comfast-ew71-stock',
+        'downloads-comfast-ew71-stock',
         'tv',
       ]
       // A member account can't navigate to an admin-only view through the
@@ -146,7 +151,8 @@ function App() {
       const activeView =
         knownViews.includes(view) &&
         (isAdmin || !ADMIN_ONLY_VIEWS.has(view)) &&
-        (!isAdmin || !MEMBER_ONLY_VIEWS.has(view))
+        (!isAdmin || !MEMBER_ONLY_VIEWS.has(view)) &&
+        (isTechnician || !TECHNICIAN_ONLY_VIEWS.has(view))
           ? view
           : 'dashboard'
       const pages: Record<ViewKey, ReactNode> = {
@@ -170,6 +176,10 @@ function App() {
         'downloads-esp32': <DownloadsPage deviceModel="esp32" />,
         'images-flasher': <ImagesPage deviceModel="flasher" />,
         'downloads-flasher': <DownloadsPage deviceModel="flasher" />,
+        // COMFAST's stock image: admins manage it under Images, technicians
+        // see it under Downloads; members never do (the backend enforces it).
+        'images-comfast-ew71-stock': <ImagesPage deviceModel="comfast_ew71_stock" />,
+        'downloads-comfast-ew71-stock': <DownloadsPage deviceModel="comfast_ew71_stock" />,
         tv: <TvPage />,
       }
 

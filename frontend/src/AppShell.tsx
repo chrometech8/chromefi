@@ -101,6 +101,7 @@ export function AppShell({
         view={view}
         onNavigate={onNavigate}
         isAdmin={user.role === 'admin'}
+        isTechnician={user.role === 'technician'}
         sectionLabel={sectionLabel}
         collapsed={collapsed}
         onToggleCollapsed={toggleCollapsed}

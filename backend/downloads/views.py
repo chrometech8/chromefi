@@ -6,18 +6,37 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAdmin
+from accounts.models import STOCK_FIRMWARE_ROLES
+from accounts.permissions import IsAdmin, IsAdminOrTechnician
 from activity_log.models import ActivityVerb
 from activity_log.services import log_activity
-from downloads.models import FirmwareImage
+from downloads.models import RESTRICTED_DEVICE_MODELS, FirmwareImage
 from downloads.permissions import HasFirmwareIngestToken
 from downloads.serializers import (
     FirmwareImagePatchSerializer,
     FirmwareImageUploadSerializer,
+    StockFirmwareRequestSerializer,
     build_file_url,
     serialize_firmware_image,
 )
-from downloads.services import delete_firmware_image, set_firmware_image_fields, upload_firmware_image
+from downloads.services import (
+    StockFirmwareRefused,
+    StockFirmwareUnavailable,
+    authorize_stock_firmware,
+    delete_firmware_image,
+    release_license_for_stock,
+    set_firmware_image_fields,
+    upload_firmware_image,
+)
+
+
+def _has_stock_access(user) -> bool:
+    return user.is_authenticated and user.role in STOCK_FIRMWARE_ROLES
+
+
+def _file_response(image: FirmwareImage) -> FileResponse:
+    filename = image.original_filename or image.file.name.rsplit("/", 1)[-1]
+    return FileResponse(image.file.open("rb"), as_attachment=True, filename=filename)
 
 
 class FirmwareImageListCreateView(APIView):
@@ -97,9 +116,12 @@ class FirmwareImageFileView(APIView):
             image = FirmwareImage.objects.get(pk=pk)
         except FirmwareImage.DoesNotExist:
             return Response(status=status.HTTP_404_NOT_FOUND)
-
-        filename = image.original_filename or image.file.name.rsplit("/", 1)[-1]
-        return FileResponse(image.file.open("rb"), as_attachment=True, filename=filename)
+        # The stock image is the one exception to "same trust as a
+        # pre-signed link": only admins and technicians get it. 404, not
+        # 403, so a guessed pk says nothing about what's there.
+        if image.device_model in RESTRICTED_DEVICE_MODELS and not _has_stock_access(request.user):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        return _file_response(image)
 
 
 class FirmwareIngestView(APIView):
@@ -158,7 +180,7 @@ class LatestFirmwareImageView(APIView):
             .order_by("-uploaded_at")
             .first()
         )
-        if image is None:
+        if image is None or device_model in RESTRICTED_DEVICE_MODELS:
             return Response(
                 {"detail": "No published firmware for this device model."}, status=status.HTTP_404_NOT_FOUND
             )
@@ -174,7 +196,77 @@ class AvailableFirmwareImagesView(APIView):
 
     def get(self, request):
         images = FirmwareImage.objects.filter(is_active=True)
+        if not _has_stock_access(request.user):
+            images = images.exclude(device_model__in=RESTRICTED_DEVICE_MODELS)
         device_model = request.query_params.get("device_model")
         if device_model:
             images = images.filter(device_model=device_model)
         return Response([serialize_firmware_image(img, request) for img in images])
+
+
+class StockFirmwareView(APIView):
+    """The ChromeFi Flasher's "Chromefi-rts tool" (return to stock) fetches
+    COMFAST's stock image here. The Flasher reads the license key and
+    device ID off the router itself over SSH and sends them; the image
+    comes back only when that license is activated on that router and is
+    active (downloads.services.authorize_stock_firmware). Only admin and
+    technician accounts may ask, and every issue is logged against that
+    person."""
+
+    permission_classes = (IsAdminOrTechnician,)
+
+    def post(self, request):
+        body = StockFirmwareRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        device_id = body.validated_data["device_id"]
+        try:
+            image, license_obj = authorize_stock_firmware(
+                license_key=body.validated_data["license_key"], device_id=device_id
+            )
+        except StockFirmwareRefused as exc:
+            return Response(
+                {"allowed": False, "reason": exc.reason, "status": exc.license_status or None},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        except StockFirmwareUnavailable:
+            return Response(
+                {"detail": "No stock firmware has been published."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.STOCK_FIRMWARE_ISSUED,
+            target_label=license_obj.alias or license_obj.license_key,
+            detail=f"Device {device_id}, stock image {image.version or image.original_filename}",
+        )
+        response = _file_response(image)
+        response["X-Firmware-Version"] = image.version
+        return response
+
+
+class StockFirmwareReleaseView(APIView):
+    """The Flasher's return-to-stock tool frees the router's license here,
+    right before it starts writing stock (downloads.services.
+    release_license_for_stock). Logged, so it's emailed like every other
+    activity."""
+
+    permission_classes = (IsAdminOrTechnician,)
+
+    def post(self, request):
+        body = StockFirmwareRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        device_id = body.validated_data["device_id"]
+        try:
+            license_obj = release_license_for_stock(
+                license_key=body.validated_data["license_key"], device_id=device_id
+            )
+        except StockFirmwareRefused as exc:
+            return Response({"released": False, "reason": exc.reason}, status=status.HTTP_403_FORBIDDEN)
+        log_activity(
+            actor=request.user,
+            verb=ActivityVerb.MACHINE_RETURNED_TO_STOCK,
+            target_label=license_obj.alias or license_obj.license_key,
+            detail=f"Device {device_id} returned to COMFAST stock; license {license_obj.license_key} "
+            "is free to activate on another machine",
+        )
+        return Response({"released": True})

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { API_BASE } from './api.ts'
 
-export type Role = 'admin' | 'member'
+export type Role = 'admin' | 'member' | 'technician'
 
 export type SessionUser = { email: string; name: string; role: Role; isDistributor: boolean }
 
@@ -23,7 +23,7 @@ function parseUser(value: unknown): SessionUser {
     isRecord(value) &&
     typeof value.email === 'string' &&
     typeof value.name === 'string' &&
-    (value.role === 'admin' || value.role === 'member')
+    (value.role === 'admin' || value.role === 'member' || value.role === 'technician')
   ) {
     return { email: value.email, name: value.name, role: value.role, isDistributor: value.isDistributor === true }
   }

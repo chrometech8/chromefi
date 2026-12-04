@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { BrandWordmark } from './Brand.tsx'
-import { navItems, type NavItem, type NavLeaf, type ViewKey } from './navItems.tsx'
+import { isNavItemVisible, navItems, type NavItem, type NavLeaf, type ViewKey } from './navItems.tsx'
 
 export type SidebarProps = {
   view: ViewKey
   onNavigate: (view: ViewKey) => void
   isAdmin: boolean
+  isTechnician: boolean
   sectionLabel: string
   collapsed: boolean
   onToggleCollapsed: () => void
@@ -17,12 +18,13 @@ type NavListProps = {
   view: ViewKey
   onNavigate: (view: ViewKey) => void
   isAdmin: boolean
+  isTechnician: boolean
   collapsed: boolean
   onNavigated?: () => void
 }
 
-function NavList({ view, onNavigate, isAdmin, collapsed, onNavigated }: NavListProps) {
-  const visibleItems = navItems.filter((item) => (!item.adminOnly || isAdmin) && (!item.memberOnly || !isAdmin))
+function NavList({ view, onNavigate, isAdmin, isTechnician, collapsed, onNavigated }: NavListProps) {
+  const visibleItems = navItems.filter((item) => isNavItemVisible(item, isAdmin, isTechnician))
 
   // Starts expanded for whichever group (if any) contains the current view,
   // so landing directly on a child page (a bookmark, a refresh) never shows
@@ -72,9 +74,7 @@ function NavList({ view, onNavigate, isAdmin, collapsed, onNavigated }: NavListP
   const renderItem = (item: NavItem) => {
     if (!item.children) return renderLeaf(item)
 
-    const visibleChildren = item.children.filter(
-      (child) => (!child.adminOnly || isAdmin) && (!child.memberOnly || !isAdmin),
-    )
+    const visibleChildren = item.children.filter((child) => isNavItemVisible(child, isAdmin, isTechnician))
     const childActive = visibleChildren.some((child) => child.key === view)
     const expanded = childActive || expandedKeys.has(item.key)
 
@@ -131,6 +131,7 @@ export function Sidebar({
   view,
   onNavigate,
   isAdmin,
+  isTechnician,
   sectionLabel,
   collapsed,
   onToggleCollapsed,
@@ -154,7 +155,7 @@ export function Sidebar({
           <div className="px-3 pt-4 pb-1 text-md font-bold text-text-heading">{sectionLabel}</div>
         )}
         <div className="flex-1 overflow-y-auto pt-1">
-          <NavList view={view} onNavigate={onNavigate} isAdmin={isAdmin} collapsed={collapsed} />
+          <NavList view={view} onNavigate={onNavigate} isAdmin={isAdmin} isTechnician={isTechnician} collapsed={collapsed} />
         </div>
 
         {/* Bottom-of-sidebar row, same placement as GitLab's own "Collapse
@@ -196,7 +197,14 @@ export function Sidebar({
           <BrandWordmark />
         </div>
         <div className="flex-1 overflow-y-auto">
-          <NavList view={view} onNavigate={onNavigate} isAdmin={isAdmin} collapsed={false} onNavigated={onCloseMobile} />
+          <NavList
+            view={view}
+            onNavigate={onNavigate}
+            isAdmin={isAdmin}
+            isTechnician={isTechnician}
+            collapsed={false}
+            onNavigated={onCloseMobile}
+          />
         </div>
       </aside>
     </>

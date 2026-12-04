@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Card, Spinner, Table, Text, TextField, type Table
 import { apiGet, apiPatch, apiPost } from '../api.ts'
 import { ROLES, type Member, type MemberLicenseStats, type Role } from './types.ts'
 
-const roleTone: Record<Role, 'accent' | 'neutral'> = { admin: 'accent', member: 'neutral' }
+const roleTone: Record<Role, 'accent' | 'neutral'> = { admin: 'accent', member: 'neutral', technician: 'accent' }
 
 type FormState = { name: string; email: string; role: Role }
 
