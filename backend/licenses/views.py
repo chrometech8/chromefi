@@ -61,6 +61,7 @@ from licenses.services import (
     record_heartbeat,
     release_license_device,
     request_firmware_update,
+    reveal_coinslot_shared_secret,
     reveal_router_admin_password,
     set_license_status,
     set_machine_alias,
@@ -456,6 +457,30 @@ class LicenseRouterPasswordView(APIView):
         return response
 
 
+class LicenseCoinslotSecretView(APIView):
+    """The eye button for the ESP32 coinslot's shared secret on a machine's
+    details (owner, or any admin), the same as LicenseRouterPasswordView:
+    a POST, never cached, each read logged."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        license_obj = License.objects.select_related("owner").filter(pk=pk).first()
+        if license_obj is None or not _owns_or_admin(request, license_obj):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        secret = reveal_coinslot_shared_secret(license_obj)
+        if secret is not None:
+            log_activity(
+                actor=request.user,
+                verb=ActivityVerb.COINSLOT_SECRET_VIEWED,
+                target_label=license_obj.license_key,
+                detail=license_obj.alias or license_obj.device_id,
+            )
+        response = Response({"secret": secret})
+        response["Cache-Control"] = "no-store"
+        return response
+
+
 class LicenseFirmwareUpdateView(APIView):
     """"Update now" on the Machines pages (owner, or any admin): POST
     queues an update to the latest published router firmware, which the
@@ -615,11 +640,20 @@ class HeartbeatView(APIView):
                 target_label=body.validated_data["license_key"],
                 detail="Changed on the router",
             )
+        if reply.shared_secret_changed:
+            log_activity(
+                actor=None,  # the router itself
+                verb=ActivityVerb.COINSLOT_SECRET_SAVED,
+                target_label=body.validated_data["license_key"],
+                detail="Reported by the router",
+            )
         return Response(
             {
                 "update": {"version": reply.update_to} if reply.update_to else None,
                 "alias": reply.alias,
                 "admin_password_saved": reply.admin_password_saved,
+                "shared_secret_saved": reply.shared_secret_saved,
+                "shared_secret_on_record": reply.shared_secret_on_record,
             }
         )
 

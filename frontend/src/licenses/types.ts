@@ -12,6 +12,8 @@ export type License = {
   alias: string
   /** When the router last sent its admin page password; null if it never has. The password itself is only read through RouterPasswordValue. */
   routerPasswordSavedAt: string | null
+  /** When the router last sent its ESP32 coinslot shared secret; null if it never has. Read only through CoinslotSecretValue. */
+  coinslotSecretSavedAt: string | null
   plan: string
   status: LicenseStatus
   hasPendingTransfer: boolean

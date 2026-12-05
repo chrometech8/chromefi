@@ -9,7 +9,7 @@ import {
   wanProtocolLabel,
 } from './machineFormat.ts'
 import type { License, MachineIssue } from './types.ts'
-import { RouterPasswordValue } from './routerPassword.tsx'
+import { CoinslotSecretValue, RouterPasswordValue } from './routerPassword.tsx'
 import { useNow } from './useNow.ts'
 
 async function sendUpdateRequest(license: License, method: 'POST' | 'DELETE'): Promise<License> {
@@ -203,6 +203,15 @@ export function MachineDetails({ license }: { license: License }) {
       ? formatUsage(status.memTotalKb - status.memAvailableKb, status.memTotalKb)
       : ''
   const storage = formatUsage(status.storageUsedKb, status.storageTotalKb)
+  // Offline, the live readings (customers, links, load...) are a day-old
+  // snapshot, not the machine's state: show them as "No live data" with the
+  // last reported value under it, so nothing reads as Connected/Running.
+  const offline = !license.online
+  const noLiveData = <span className="opacity-70">No live data</span>
+  const live = (value: ReactNode, lastReport: string | undefined, note?: string) =>
+    offline
+      ? { value: noLiveData, note: lastReport ? `Last report: ${lastReport}` : undefined }
+      : { value, note }
   const wan =
     status.wanUp === undefined ? (
       unknown
@@ -220,6 +229,17 @@ export function MachineDetails({ license }: { license: License }) {
         .filter(Boolean)
         .join(' · ')
     : undefined
+  const wanLast = status.wanUp === undefined ? undefined : status.wanUp ? 'Connected' : 'Down'
+  const coinslotLast =
+    status.coinslotOnline === undefined ? undefined : status.coinslotOnline ? 'Connected' : 'Not detected'
+  const portalLast = status.portalOk === undefined ? undefined : status.portalOk ? 'Running' : 'Not running'
+  const count = (n: number | undefined) => (n === undefined ? undefined : String(n))
+  const cpuText =
+    status.cpuPct !== undefined
+      ? `${status.cpuPct}% busy`
+      : status.load1m !== undefined
+        ? status.load1m.toFixed(2)
+        : undefined
 
   return (
     <div className="flex flex-col gap-4">
@@ -233,8 +253,8 @@ export function MachineDetails({ license }: { license: License }) {
       </div>
       {!license.online && (
         <Text variant="caption" muted>
-          The machine hasn't checked in for a while: it may be powered off or without internet. These are the values
-          from its last report.
+          The machine hasn't checked in for a while: it may be powered off or without internet. Live readings are
+          unknown until it reports again; under each is what it last reported.
         </Text>
       )}
       {license.online && license.issues.length > 0 && (
@@ -248,7 +268,10 @@ export function MachineDetails({ license }: { license: License }) {
       <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Fact
           label="Uptime"
-          value={status.uptimeSecs !== undefined ? formatDuration(status.uptimeSecs) : unknown}
+          {...live(
+            status.uptimeSecs !== undefined ? formatDuration(status.uptimeSecs) : unknown,
+            status.uptimeSecs !== undefined ? `up ${formatDuration(status.uptimeSecs)}` : undefined,
+          )}
         />
         <Fact
           label="Last reboot"
@@ -260,35 +283,42 @@ export function MachineDetails({ license }: { license: License }) {
         />
         <Fact
           label="Customers online"
-          value={status.activeSessions ?? unknown}
-          note="Paid sessions with time left"
+          {...live(status.activeSessions ?? unknown, count(status.activeSessions), 'Paid sessions with time left')}
         />
-        <Fact label="Wi-Fi devices connected" value={status.wifiClients ?? unknown} />
+        <Fact
+          label="Wi-Fi devices connected"
+          {...live(status.wifiClients ?? unknown, count(status.wifiClients))}
+        />
 
-        <Fact label="Internet (WAN)" value={wan} note={wanNote || undefined} />
+        <Fact
+          label="Internet (WAN)"
+          {...live(wan, wanLast && [wanLast, wanNote].filter(Boolean).join(' · '), wanNote || undefined)}
+        />
         <Fact
           label="Coinslot"
-          value={
+          {...live(
             status.coinslotOnline === undefined ? (
               unknown
             ) : status.coinslotOnline ? (
               <Badge tone="success">Connected</Badge>
             ) : (
               <Badge tone="warning">Not detected</Badge>
-            )
-          }
+            ),
+            coinslotLast,
+          )}
         />
         <Fact
           label="Captive portal"
-          value={
+          {...live(
             status.portalOk === undefined ? (
               unknown
             ) : status.portalOk ? (
               <Badge tone="success">Running</Badge>
             ) : (
               <Badge tone="danger">Not running</Badge>
-            )
-          }
+            ),
+            portalLast,
+          )}
         />
         <Fact
           label="Firmware"
@@ -297,31 +327,31 @@ export function MachineDetails({ license }: { license: License }) {
 
         <Fact
           label="CPU"
-          value={
-            status.cpuPct !== undefined
-              ? `${status.cpuPct}% busy`
-              : status.load1m !== undefined
-                ? status.load1m.toFixed(2)
-                : unknown
-          }
-          note={
+          {...live(
+            cpuText ?? unknown,
+            cpuText,
             status.cpuPct !== undefined && status.load1m !== undefined
               ? `Load ${status.load1m.toFixed(2)} (1 min)`
               : status.cpuPct === undefined
                 ? 'Load (1 min)'
-                : undefined
-          }
+                : undefined,
+          )}
         />
-        <Fact label="Memory used" value={memUsed || unknown} />
+        <Fact label="Memory used" {...live(memUsed || unknown, memUsed || undefined)} />
         <Fact label="Storage used" value={storage || unknown} />
         {status.dhcpPoolSize !== undefined && status.dhcpLeases !== undefined && (
           <Fact
             label="Wi-Fi addresses in use"
-            value={`${status.dhcpLeases} of ${status.dhcpPoolSize}`}
-            note="New devices can't join once all are used"
+            {...live(
+              `${status.dhcpLeases} of ${status.dhcpPoolSize}`,
+              `${status.dhcpLeases} of ${status.dhcpPoolSize}`,
+              "New devices can't join once all are used",
+            )}
           />
         )}
-        {status.tempC !== undefined && <Fact label="Temperature" value={`${status.tempC} °C`} />}
+        {status.tempC !== undefined && (
+          <Fact label="Temperature" {...live(`${status.tempC} °C`, `${status.tempC} °C`)} />
+        )}
         <Fact
           label="Last license check"
           value={license.lastValidatedAt ? new Date(license.lastValidatedAt).toLocaleString() : 'Never'}
@@ -333,6 +363,15 @@ export function MachineDetails({ license }: { license: License }) {
             license.routerPasswordSavedAt
               ? `Saved ${new Date(license.routerPasswordSavedAt).toLocaleString()}`
               : "Saved here the next time it's changed on the router"
+          }
+        />
+        <Fact
+          label="Coinslot shared secret"
+          value={<CoinslotSecretValue license={license} />}
+          note={
+            license.coinslotSecretSavedAt
+              ? `Saved ${new Date(license.coinslotSecretSavedAt).toLocaleString()}`
+              : 'Sent by the router once its firmware is updated'
           }
         />
       </dl>

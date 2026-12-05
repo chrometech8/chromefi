@@ -3,11 +3,11 @@ import { CopyableValue, Text } from '@ds'
 import { apiPost } from '../api.ts'
 import type { License } from './types.ts'
 
-async function fetchRouterPassword(license: License): Promise<string | null> {
-  const response = await apiPost(`/licenses/${license.id}/router-password/`)
+async function fetchSecret(path: string, field: string): Promise<string | null> {
+  const response = await apiPost(path)
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const body = (await response.json()) as { password: string | null }
-  return body.password
+  const body = (await response.json()) as Record<string, string | null>
+  return body[field] ?? null
 }
 
 const eyeOpen = (
@@ -31,15 +31,25 @@ const eyeClosed = (
   />
 )
 
-/** The router's local admin page password, hidden until the eye button is
- * pressed. It's only fetched then (each reveal is logged on the server),
- * and forgotten again when hidden. */
-export function RouterPasswordValue({ license }: { license: License }) {
+type HiddenSecretProps = {
+  /** When the router last sent it; null if it never has. */
+  savedAt: string | null
+  /** The reveal endpoint (POST) and the response field holding the value. */
+  path: string
+  field: string
+  /** What it is, for the button and copy labels ("router admin password"). */
+  name: string
+}
+
+/** A secret the router reported, hidden until the eye button is pressed.
+ * It's only fetched then (each reveal is logged on the server), and
+ * forgotten again when hidden. */
+function HiddenSecretValue({ savedAt, path, field, name }: HiddenSecretProps) {
   const [password, setPassword] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
-  if (!license.routerPasswordSavedAt) {
+  if (!savedAt) {
     return (
       <Text variant="caption" muted>
         Not on record yet
@@ -57,8 +67,8 @@ export function RouterPasswordValue({ license }: { license: License }) {
     setBusy(true)
     setError(undefined)
     try {
-      const value = await fetchRouterPassword(license)
-      if (value === null) setError('Not readable: it will be saved again on the next change.')
+      const value = await fetchSecret(path, field)
+      if (value === null) setError('Not readable: the router will send it again.')
       else setPassword(value)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -67,12 +77,12 @@ export function RouterPasswordValue({ license }: { license: License }) {
     }
   }
 
-  const label = shown ? 'Hide router admin password' : 'Show router admin password'
+  const label = `${shown ? 'Hide' : 'Show'} ${name}`
   return (
     <span className="flex flex-col gap-1">
       <span className="inline-flex items-center gap-1.5">
         {password !== null ? (
-          <CopyableValue value={password} label="Copy router admin password" />
+          <CopyableValue value={password} label={`Copy ${name}`} />
         ) : (
           <span className="font-mono tracking-widest" aria-label="Hidden">
             ••••••••
@@ -98,5 +108,30 @@ export function RouterPasswordValue({ license }: { license: License }) {
         </Text>
       )}
     </span>
+  )
+}
+
+/** The router's local admin page password. */
+export function RouterPasswordValue({ license }: { license: License }) {
+  return (
+    <HiddenSecretValue
+      savedAt={license.routerPasswordSavedAt}
+      path={`/licenses/${license.id}/router-password/`}
+      field="password"
+      name="router admin password"
+    />
+  )
+}
+
+/** The shared secret pairing the machine's ESP32 coinslot with the router:
+ * what the Flasher needs to re-provision that coinslot. */
+export function CoinslotSecretValue({ license }: { license: License }) {
+  return (
+    <HiddenSecretValue
+      savedAt={license.coinslotSecretSavedAt}
+      path={`/licenses/${license.id}/coinslot-secret/`}
+      field="secret"
+      name="coinslot shared secret"
+    />
   )
 }

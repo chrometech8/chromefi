@@ -10,6 +10,7 @@ from licenses.views import (
     LicenseActivateView,
     LicenseAliasView,
     LicenseBulkTransferView,
+    LicenseCoinslotSecretView,
     LicenseDetailView,
     LicenseFirmwareUpdateView,
     LicenseListCreateView,
@@ -46,4 +47,5 @@ urlpatterns = [
     path("<int:pk>/firmware-update/", LicenseFirmwareUpdateView.as_view()),
     path("<int:pk>/alias/", LicenseAliasView.as_view()),
     path("<int:pk>/router-password/", LicenseRouterPasswordView.as_view()),
+    path("<int:pk>/coinslot-secret/", LicenseCoinslotSecretView.as_view()),
 ]

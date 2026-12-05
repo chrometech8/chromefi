@@ -718,6 +718,13 @@ class HeartbeatReply(NamedTuple):
     admin_password_saved: bool = False
     # ...and it differed from the copy on record (worth a log entry).
     admin_password_changed: bool = False
+    # The same two for the ESP32 coinslot's shared secret.
+    shared_secret_saved: bool = False
+    shared_secret_changed: bool = False
+    # Whether a readable copy is on record after this heartbeat. When it
+    # isn't (never sent, or sealed under an old DJANGO_SECRET_KEY), the
+    # router sends it again on its next heartbeat.
+    shared_secret_on_record: bool = False
 
 
 @transaction.atomic
@@ -730,6 +737,7 @@ def record_heartbeat(
     update_error: str = "",
     alias: str | None = None,
     admin_password: str | None = None,
+    shared_secret: str | None = None,
 ) -> HeartbeatReply:
     """The router's periodic heartbeat: stores its status report and
     returns what it should do - the firmware version to update to (or ""),
@@ -746,6 +754,10 @@ def record_heartbeat(
     admin_password is sent only after the router's admin page password was
     changed (or reset to the default) there; a copy is kept, encrypted, for
     an owner who forgets it (reveal_router_admin_password).
+
+    shared_secret, the ESP32 coinslot's, is sent whenever it differs from
+    the copy the router last saw confirmed; it's kept encrypted the same
+    way (reveal_coinslot_shared_secret).
 
     An update is handed out once (update_sent_at), then settled by later
     heartbeats: done when the router reports the target version, failed
@@ -798,6 +810,12 @@ def record_heartbeat(
         license_obj.router_admin_password = seal(admin_password)
         license_obj.router_admin_password_updated_at = now
 
+    secret_changed = False
+    if shared_secret is not None:
+        secret_changed = unseal(license_obj.coinslot_shared_secret) != shared_secret
+        license_obj.coinslot_shared_secret = seal(shared_secret)
+        license_obj.coinslot_shared_secret_updated_at = now
+
     license_obj.save(
         update_fields=[
             "last_heartbeat_at",
@@ -806,6 +824,8 @@ def record_heartbeat(
             "alias",
             "router_admin_password",
             "router_admin_password_updated_at",
+            "coinslot_shared_secret",
+            "coinslot_shared_secret_updated_at",
             *_UPDATE_FIELDS,
         ]
     )
@@ -815,6 +835,9 @@ def record_heartbeat(
         renamed_from=renamed_from,
         admin_password_saved=admin_password is not None,
         admin_password_changed=password_changed,
+        shared_secret_saved=shared_secret is not None,
+        shared_secret_changed=secret_changed,
+        shared_secret_on_record=unseal(license_obj.coinslot_shared_secret) is not None,
     )
 
 
@@ -822,6 +845,12 @@ def reveal_router_admin_password(license_obj: License) -> str | None:
     """The router admin password on record, or None if the router hasn't
     reported one yet (or it was stored under an old secret key)."""
     return unseal(license_obj.router_admin_password)
+
+
+def reveal_coinslot_shared_secret(license_obj: License) -> str | None:
+    """The ESP32 coinslot shared secret on record, or None if the router
+    hasn't reported one yet (or it was stored under an old secret key)."""
+    return unseal(license_obj.coinslot_shared_secret)
 
 
 def set_machine_alias(*, license_obj: License, alias: str) -> License:

@@ -13,6 +13,7 @@ function license(overrides: Partial<License>): License {
     deviceId: 'AA',
     alias: '',
     routerPasswordSavedAt: null,
+    coinslotSecretSavedAt: null,
     plan: '',
     status: 'active',
     hasPendingTransfer: false,

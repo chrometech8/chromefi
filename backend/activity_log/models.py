@@ -28,6 +28,8 @@ class ActivityVerb(models.TextChoices):
     MACHINE_RENAMED = "machine_renamed", "Machine renamed"
     ROUTER_PASSWORD_SAVED = "router_password_saved", "Router admin password saved"
     ROUTER_PASSWORD_VIEWED = "router_password_viewed", "Router admin password viewed"
+    COINSLOT_SECRET_SAVED = "coinslot_secret_saved", "Coinslot shared secret saved"
+    COINSLOT_SECRET_VIEWED = "coinslot_secret_viewed", "Coinslot shared secret viewed"
     STOCK_FIRMWARE_ISSUED = "stock_firmware_issued", "Stock firmware issued for return to stock"
     MACHINE_RETURNED_TO_STOCK = "machine_returned_to_stock", "Machine returned to stock, license freed"
 

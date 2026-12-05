@@ -49,6 +49,11 @@ def serialize_license(license_obj: License, *, latest_firmware: str | None = Non
             if license_obj.router_admin_password_updated_at
             else None
         ),
+        "coinslotSecretSavedAt": (
+            license_obj.coinslot_shared_secret_updated_at.isoformat()
+            if license_obj.coinslot_shared_secret_updated_at
+            else None
+        ),
         "plan": license_obj.plan,
         "status": license_obj.status,
         # True while a transfer offer is awaiting the recipient's
@@ -129,8 +134,16 @@ def serialize_trial_record(
     """linked_license is whatever License row (if any) this same MAC has
     since activated -- passed in by the view rather than queried here so a
     list of these can be built with one extra query total instead of one
-    per row."""
+    per row.
+
+    The machine's version comes from that license when it has one: a trial
+    record's version is only what the router reported when its trial began
+    (it reports there once), while the license's is refreshed by every
+    heartbeat and license check - the same value the Active page shows."""
     ends_at = record.trial_started_at + TRIAL_DURATION
+    firmware_version = record.firmware_version
+    if linked_license is not None and linked_license.firmware_version:
+        firmware_version = linked_license.firmware_version
     return {
         "id": record.id,
         "deviceMac": record.device_mac,
@@ -140,7 +153,7 @@ def serialize_trial_record(
         "firstSeenAt": record.created_at.isoformat(),
         "licenseKey": linked_license.license_key if linked_license else None,
         "licenseStatus": linked_license.status if linked_license else None,
-        **_firmware_fields(record.firmware_version, latest_firmware),
+        **_firmware_fields(firmware_version, latest_firmware),
     }
 
 
@@ -225,6 +238,10 @@ class HeartbeatSerializer(serializers.Serializer):
     # Only after the router's admin page password was changed or reset;
     # absent otherwise. Kept exactly as typed: no trimming.
     admin_password = serializers.CharField(required=False, max_length=128, trim_whitespace=False)
+    # The ESP32 coinslot's shared secret, whenever it differs from the copy
+    # this Manager last confirmed; absent otherwise. The router accepts only
+    # these characters (the ESP32 sends it in a query string).
+    shared_secret = serializers.RegexField(r"^[A-Za-z0-9_-]+$", required=False, max_length=128)
 
 
 class DeviceTrialSeenSerializer(serializers.Serializer):

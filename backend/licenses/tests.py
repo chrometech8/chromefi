@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts.models import Role, User
 from activity_log.models import ActivityEntry, ActivityVerb
 from downloads.models import DeviceModel, FirmwareImage
-from licenses.models import License
+from licenses.models import DeviceTrialRecord, License
 from licenses.services import firmware_update_available
 
 
@@ -83,6 +83,28 @@ class FirmwareVersionCheckInTests(TestCase):
 
     def test_unsafe_version_is_rejected(self):
         self.assertEqual(self._validate(firmware_version="1.0; rm -rf /").status_code, 400)
+
+    def test_trial_row_shows_the_version_the_licensed_machine_runs_now(self):
+        # Its trial record keeps the version from the day the trial began;
+        # the license is what the router keeps reporting.
+        admin = User.objects.create_user(email="a@example.com", password="x", role=Role.ADMIN)
+        DeviceTrialRecord.objects.create(
+            device_mac=self.license.device_id, trial_started_at=timezone.now(), firmware_version="1.0.12"
+        )
+        DeviceTrialRecord.objects.create(
+            device_mac="AA:BB:CC:DD:EE:99", trial_started_at=timezone.now(), firmware_version="1.0.12"
+        )
+        self._validate(firmware_version="1.0.20")
+        self.client.force_login(admin)
+        rows = {row["deviceMac"]: row for row in self.client.get("/api/licenses/machines/trial/").json()}
+        licensed = rows[self.license.device_id]
+        self.assertEqual(licensed["firmwareVersion"], "1.0.20")
+        self.assertIs(licensed["updateAvailable"], False)
+        (active,) = self.client.get("/api/licenses/machines/active/").json()
+        self.assertEqual(active["updateAvailable"], licensed["updateAvailable"])
+        # No license yet: only the trial record knows a version.
+        self.assertEqual(rows["AA:BB:CC:DD:EE:99"]["firmwareVersion"], "1.0.12")
+        self.assertIs(rows["AA:BB:CC:DD:EE:99"]["updateAvailable"], True)
 
 
 STATUS = {
@@ -629,3 +651,87 @@ class RouterPasswordTests(TestCase):
 
     def test_too_long_is_refused(self):
         self.assertEqual(self._beat(admin_password="x" * 129).status_code, 400)
+
+
+class CoinslotSecretTests(TestCase):
+    """The ESP32 coinslot shared secret copy: sent by the heartbeat until the
+    Manager has it, stored encrypted, revealed one at a time to the owner or
+    an admin."""
+
+    SECRET = "Ab3dEf6hIj9kLm2nOp5q"
+
+    def setUp(self):
+        self.member = User.objects.create_user(email="m@example.com", password="x", role=Role.MEMBER)
+        self.other = User.objects.create_user(email="o@example.com", password="x", role=Role.MEMBER)
+        self.admin = User.objects.create_user(email="a@example.com", password="x", role=Role.ADMIN)
+        self.mac = "AA:BB:CC:DD:EE:04"
+        self.license = License.objects.create(owner=self.member, device_id=self.mac)
+
+    def _beat(self, **extra):
+        body = {"license_key": self.license.license_key, "device_id": self.mac, **extra}
+        return self.client.post("/api/licenses/heartbeat/", body, content_type="application/json")
+
+    def _reveal(self, user):
+        self.client.force_login(user)
+        return self.client.post(f"/api/licenses/{self.license.id}/coinslot-secret/")
+
+    def test_heartbeat_stores_it_encrypted(self):
+        response = self._beat(shared_secret=self.SECRET)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["shared_secret_saved"])
+        self.assertTrue(response.json()["shared_secret_on_record"])
+        self.license.refresh_from_db()
+        self.assertNotIn(self.SECRET, self.license.coinslot_shared_secret)
+        self.assertIsNotNone(self.license.coinslot_shared_secret_updated_at)
+        self.assertEqual(self._reveal(self.member).json()["secret"], self.SECRET)
+
+    def test_a_heartbeat_without_it_keeps_the_copy(self):
+        self.assertFalse(self._beat().json()["shared_secret_on_record"])
+        self._beat(shared_secret=self.SECRET)
+        body = self._beat().json()
+        self.assertFalse(body["shared_secret_saved"])
+        self.assertTrue(body["shared_secret_on_record"])
+        self.assertEqual(self._reveal(self.member).json()["secret"], self.SECRET)
+
+    def test_never_in_the_machines_list(self):
+        self._beat(shared_secret=self.SECRET)
+        self.client.force_login(self.member)
+        body = self.client.get("/api/licenses/mine/").content.decode()
+        self.assertNotIn(self.SECRET, body)
+        self.assertIn("coinslotSecretSavedAt", body)
+
+    def test_only_the_owner_or_an_admin_can_reveal_it(self):
+        self._beat(shared_secret=self.SECRET)
+        self.assertEqual(self._reveal(self.other).status_code, 404)
+        self.assertEqual(self._reveal(self.admin).json()["secret"], self.SECRET)
+        response = self._reveal(self.member)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.client.logout()
+        response = self.client.post(f"/api/licenses/{self.license.id}/coinslot-secret/")
+        self.assertIn(response.status_code, (401, 403))
+
+    def test_none_before_the_router_reports_one(self):
+        self.assertIsNone(self._reveal(self.member).json()["secret"])
+        self.assertFalse(ActivityEntry.objects.filter(verb=ActivityVerb.COINSLOT_SECRET_VIEWED).exists())
+
+    def test_changes_and_reveals_are_logged_without_the_secret(self):
+        self._beat(shared_secret=self.SECRET)
+        self._beat(shared_secret=self.SECRET)  # resent unchanged: not a change
+        self._beat(shared_secret="Zz9yXx8wVv7uTt6sRr5q")
+        self._reveal(self.member)
+        self.assertEqual(ActivityEntry.objects.filter(verb=ActivityVerb.COINSLOT_SECRET_SAVED).count(), 2)
+        self.assertEqual(ActivityEntry.objects.filter(verb=ActivityVerb.COINSLOT_SECRET_VIEWED).count(), 1)
+        for entry in ActivityEntry.objects.all():
+            self.assertNotIn(self.SECRET, entry.detail)
+            self.assertNotIn("Zz9yXx8wVv7uTt6sRr5q", entry.detail)
+
+    def test_after_the_secret_key_changes_the_router_is_asked_again(self):
+        self._beat(shared_secret=self.SECRET)
+        with override_settings(SECRET_KEY="a-different-secret-key-for-this-test-only"):
+            self.assertIsNone(self._reveal(self.member).json()["secret"])
+            self.assertFalse(self._beat().json()["shared_secret_on_record"])
+
+    def test_unsafe_or_too_long_is_refused(self):
+        self.assertEqual(self._beat(shared_secret="has space").status_code, 400)
+        self.assertEqual(self._beat(shared_secret='quo"te').status_code, 400)
+        self.assertEqual(self._beat(shared_secret="x" * 129).status_code, 400)
